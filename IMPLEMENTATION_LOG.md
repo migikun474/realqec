@@ -740,3 +740,4 @@ Sai OK'd downloading the 5.7 GB archive ("Willow the data vro").
   - UF with our p_ij beats MWPM with the SI1000 prior in 19 of 28;
   - MWPM with the SI1000 prior never beats Google's correlated matching with the same prior (0 of 28).
 - `pytest`: 99 passed. `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test` (19), `ruff check .`, `ruff format --check .`: passed.
+- CI: both jobs passed on the push of S1 (run 53056111175), on Python 3.11.
