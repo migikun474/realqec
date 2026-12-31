@@ -1,0 +1,42 @@
+{
+  "script": "scripts/surface_threshold.py",
+  "command": "python scripts/surface_threshold.py",
+  "created_utc": "2026-12-31T15:46:24+00:00",
+  "method": "Phase 3 table and figure: surface-code threshold estimates for UF and PyMatching.\n\nMethod (also recorded in the metadata JSON):\n\n1. Sample a dense p grid around the crossing (P_ZOOM) for d in {3, 5, 7, 9}, rounds = d,\n   uniform circuit-level noise, with both decoders.\n2. Convert each point to a logical error per round, eps_d(p).\n3. For each pair of neighbouring distances (d, d + 2), find the first pair of neighbouring grid\n   points where ln(eps_{d+2} / eps_d) changes sign from negative (bigger code better) to\n   non-negative, and interpolate linearly in ln p. That p is the pair's crossing.\n4. Uncertainty: a parametric bootstrap. Redraw every point's error count from\n   Binomial(shots, errors / shots), recompute the crossing, repeat BOOTSTRAP_RESAMPLES times with\n   a fixed seed, and report the 2.5th and 97.5th percentiles.\n5. The threshold estimate is the crossing of the largest pair, (7, 9), where finite-size drift\n   is smallest. Smaller pairs are reported too, to show the drift.",
+  "code": "stim surface_code:rotated_memory_z, uniform circuit-level noise p",
+  "distances": [
+    3,
+    5,
+    7,
+    9
+  ],
+  "rounds": "equal to distance",
+  "p_zoom": [
+    0.006,
+    0.0066183255145324206,
+    0.007300372102718475,
+    0.008052706492167059,
+    0.00888257213969168,
+    0.009797958971132718,
+    0.010807680308164909,
+    0.011921457722739571,
+    0.01315001463613781,
+    0.014505179563804264,
+    0.016
+  ],
+  "max_shots": 2000000,
+  "max_errors": 20000,
+  "num_workers": 16,
+  "sampling_seed": null,
+  "sampling_seed_note": "sinter.collect takes no seed; reruns agree statistically.",
+  "bootstrap_resamples": 1000,
+  "bootstrap_seed": 20261231,
+  "python": "3.14.4",
+  "packages": {
+    "realqec": "0.1.0",
+    "stim": "1.16.0",
+    "sinter": "1.16.0",
+    "pymatching": "2.4.0",
+    "numpy": "2.6.0"
+  }
+}
