@@ -1,0 +1,14 @@
+[package]
+name = "uf_py"
+description = "Python bindings for the realqec Union-Find decoder"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+
+[lib]
+name = "_core"
+crate-type = ["cdylib"]
+
+[dependencies]
+uf_decoder = { path = "../uf_decoder" }
+pyo3 = { version = "0.30", features = ["extension-module", "abi3-py311"] }

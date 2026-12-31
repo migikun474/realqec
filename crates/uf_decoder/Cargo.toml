@@ -1,0 +1,8 @@
+[package]
+name = "uf_decoder"
+description = "Weighted Union-Find decoder for quantum error correction matching graphs"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+
+[dependencies]
