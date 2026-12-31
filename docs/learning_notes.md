@@ -233,3 +233,55 @@ The joint fit gives ε = 0.0366. The single-experiment values are not constant: 
 *Produced by `scripts/google_baseline.py`.*
 
 Averaged over patches, PyMatching with the circuit DEM gives ε ≈ 0.0372 at d = 3 and 0.0376 at d = 5. So with this decoder, a bigger code is *not* better on this chip. The tensor-network predictions shipped with the dataset, which use the re-weighted DEMs and a far more expensive decoder, give 0.0289 and 0.0260: there, the bigger code wins. The decoder and its weights decide whether scaling up helps.
+
+## §5 Learning edge weights from the data (p_ij), tested on held-out shots
+
+**What this phase does.** It learns the matching graph's edge probabilities from the hardware's own detection events, with no noise model and without looking at the answers (the observable flips). It then decodes the real 2023 shots with those weights, using shots the weights were *not* learned from. It compares seven decoder and weight combinations: uniform weights, the dataset's noise-model DEM, our learned weights, and Google's own learned (pij) DEMs, each with PyMatching and with our Union-Find where the plan asks for it.
+
+**The one idea to explain in an interview.** If an error mechanism flips detectors i and j together, those two detectors fire together more often than chance. The size of that excess correlation tells you how likely the mechanism is. You can read a noise model straight off the syndrome statistics. But you must test it on shots you didn't learn from, or you are partly testing on your training data.
+
+### The estimate (Chen, Satzinger et al., Nature 2021, supplement Eq. S11)
+
+For an edge between detectors i and j, with ⟨·⟩ the average over shots:
+
+p_ij = ½ − ½ √(1 − 4 (⟨x_i x_j⟩ − ⟨x_i⟩⟨x_j⟩) / (1 − 2⟨x_i⟩ − 2⟨x_j⟩ + 4⟨x_i x_j⟩))
+
+The numerator is the covariance: zero if the two detectors fire independently. The rest of the formula undoes the fact that each detector is also flipped by other errors.
+
+A boundary edge touches only one detector, so it has no partner to correlate with. Instead, use the fact that detector i fires when an odd number of its edges flip. For independent edges, 1 − 2⟨x_i⟩ = ∏ (1 − 2 p_e) over every edge at i. Once the pair edges are known, solve for the boundary edge.
+
+**Tiny worked example.** In 1,000 shots, detector i fires 100 times, j 80 times, and both together 20 times. So ⟨x_i⟩ = 0.1, ⟨x_j⟩ = 0.08, ⟨x_i x_j⟩ = 0.02.
+
+- Covariance: 0.02 − 0.1 · 0.08 = 0.012.
+- Denominator: 1 − 0.2 − 0.16 + 0.08 = 0.72.
+- p_ij = ½ − ½ √(1 − 0.048 / 0.72) = ½ − ½ √0.9333 = **0.0170**. (The paper's small-p shortcut, covariance / ((1 − 2⟨x_i⟩)(1 − 2⟨x_j⟩)), gives 0.0179, a slight overestimate, as the paper says.)
+
+If i's only other edges are that one (0.0170) and one of 0.03, its boundary edge follows from 1 − 0.2 = (1 − 0.034)(1 − 0.06)(1 − 2p_B), so p_B = **0.0595**.
+
+### Held out, and how
+
+Each experiment's 50,000 shots are split at random into halves A and B. Weights learned on A decode B, and weights learned on B decode A. Google's pij DEMs use their own split, even- and odd-index shots, so they get the same treatment. The two halves made almost the same number of errors (within 0.03% in total), so the random split isn't hiding anything.
+
+### What came out
+
+![ε by decoder and weights](../figures/google_heldout_eps.png)
+
+*Produced by `scripts/google_heldout.py`.*
+
+Mean ε over series:
+
+| Decoder, weights | d = 3 | d = 5 |
+|---|---|---|
+| UF, uniform | 0.0435 | 0.0485 |
+| MWPM, uniform | 0.0407 | 0.0477 |
+| MWPM, dataset noise-model DEM | 0.0372 | 0.0376 |
+| UF, our p_ij | 0.0378 | 0.0410 |
+| MWPM, our p_ij | 0.0366 | 0.0388 |
+| MWPM, Google pij DEM | 0.0361 | 0.0371 |
+| UF, Google pij DEM | 0.0372 | 0.0392 |
+
+1. **Weights matter more than the decoder.** Going from uniform to learned weights cuts ε by 13% for UF at d = 3 (0.0435 → 0.0378). Swapping UF for MWPM at fixed weights changes it by 2–6% (from 1.7% for uniform weights at d = 5 to 6.4% for uniform weights at d = 3).
+2. **Our learned weights are as good as the hand-built noise model at d = 3, but not at d = 5.** At d = 3, MWPM with our p_ij beats the noise-model DEM in 6 of 8 series. At d = 5 it loses in both. A d = 5 graph has more edges and smaller probabilities, and 25,000 shots estimate small p_ij noisily. Edge by edge, our estimates scatter widely around Google's from the same shots, but agree in the median.
+3. **Google's pij DEMs are the best weights for both decoders.** They beat the noise model in all 10 series. Their estimate starts from the same p_ij idea, but the paper says it used a refined procedure in practice that it does not describe.
+
+![Learned vs noise-model edge probabilities](../figures/google_edge_weights.png)

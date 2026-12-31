@@ -9,7 +9,7 @@ The source of truth for what is done. One entry per phase.
 | 2. Union-Find decoder in Rust | Complete (2026-12-31) |
 | 3. Surface code benchmarks | Complete except SI1000 (deferred until ftqasm Phase 5) |
 | 4. Real data: loading and baseline | Complete (2026-12-31) |
-| 5. Learned edge weights and held-out comparison | In progress: stopped for Sai's OK on the contribution |
+| 5. Learned edge weights and held-out comparison | Built and run; waiting for Sai to review the numbers |
 | 6. Research note and polish | Not started |
 
 ## Phase 0: Scaffold — Complete (2026-12-31)
@@ -387,7 +387,7 @@ None. The download script uses only the standard library.
 - `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test` (19 passed), `maturin develop`, `ruff check .`: passed.
 - CI: both jobs passed after the scipy fix (run 52997232928), on Python 3.11.
 
-## Phase 5: Learned edge weights and held-out comparison — In progress (2026-12-31)
+## Phase 5: Learned edge weights and held-out comparison — Waiting for Sai's review (2026-12-31)
 
 Step 1 is done. Work has stopped where the plan says to: Sai's OK on the contribution paragraph is needed before anything else is built. The fit of ε over all round counts stays as in Phase 4, as Sai chose when starting this phase.
 
@@ -403,6 +403,88 @@ Step 1 is done. Work has stopped where the plan says to: Sai's OK on the contrib
   - our contribution in one paragraph, scoped to "the two closest prior works we have read";
   - three open questions: whether the contribution is accepted, the SI1000 row, and the Google-pij comparison row.
 
-### Not started
+### Decisions from Sai (2026-12-31)
 
-Step 2 (checking the p_ij formulas against the supplementary information of the 2021 repetition-code paper) and everything after it.
+Sai chose "OK, go on", the option that carried these answers:
+
+- The contribution paragraph is approved.
+- Row 3 (PyMatching with SI1000) stays empty until `ftqasm` provides SI1000.
+- Google's pij DEMs are added as extra rows.
+
+Sai also asked, mid-phase, for the repository to be made public. Before that, the tracked files were checked: no files from `data/`, no secret-like strings, 2 MB in total. `migikun474/realqec` has been public since 2026-12-31. It still has no licence file.
+
+### Step 2: formulas checked against the source
+
+- **Source:** Z. Chen, K. J. Satzinger et al. (Google Quantum AI), "Exponential suppression of bit or phase flip errors with repetitive error correction", Nature 595, 383–387 (2021), arXiv:2102.06132. The v1 HTML, which includes the supplement, was read on 2026-12-31. **The plan gives the title slightly wrong** ("…bit or phase errors with cyclic error correction"); `docs/report.md` uses the correct one.
+- **Formula (A)** is identical to the paper's exact Eq. (S11).
+  - Spot check: the paper's model (S10) with p_ij = 0.1, p_i = 0.2, p_j = 0.3 gives back 0.1.
+  - The paper's main-text Eq. (2) and supplement Eq. (S13) are only the small-p approximation.
+- **Formula (B)** is not written as a product in the paper. It is algebraically the same as the paper's boundary procedure (S14)–(S16), because 1 − 2(p + q − 2pq) = (1 − 2p)(1 − 2q). This was checked numerically.
+- **Caveats the paper itself gives:**
+  - The boundary procedure assumes uncorrelated edges.
+  - Google "actually" used a slightly different, undescribed procedure.
+  - Nothing is said about a negative square-root argument. We clip it to 0.49 and count it separately.
+
+  Since (A) and (B) match the source, there was no conflict to stop for.
+
+### Steps 2–6: built and run
+
+- `python/realqec/pij.py`: `pair_probability`, `detection_statistics`, `estimate_edge_probabilities(graph, packed) -> (graph, ClipCounts)`.
+  - Pair edges are estimated first; boundary edges are then solved from the product rule using the clipped pair estimates.
+  - Clipping is to [1e-6, 0.49], counting low, high and no-real-solution cases separately.
+- `python/realqec/dem_graph.py`: `graph_to_dem(graph)`, the inverse of `dem_to_matching_graph`, declaring every detector. This makes every decoder in the comparison come from a DEM in the same way.
+- `scripts/google_heldout.py` writes:
+  - `results/google_heldout_experiments.csv`
+  - `results/google_heldout_eps.csv`
+  - `results/google_edge_weights.csv`
+  - `results/google_heldout_meta.json`
+  - `figures/google_heldout_eps.png`
+  - `figures/google_edge_weights.png`
+- `docs/learning_notes.md` §5; `docs/report.md`: citation corrected.
+
+### Files touched
+
+`python/realqec/{pij.py,dem_graph.py}`, `tests/test_pij.py`, `scripts/google_heldout.py`, the results and figures above, `docs/{report.md,learning_notes.md}`, `README.md`, `IMPLEMENTATION_LOG.md`.
+
+### Dependencies added
+
+None.
+
+### Key decisions
+
+- **Split:** a random half split per experiment, seed `default_rng([50000, experiment index])`. Errors on A (weights from B) and on B (weights from A) are added, so the rate is the mean of the two halves.
+- **Uniform weights:** every edge at p = 0.01. Only the fact that the weights are equal matters to either decoder.
+- **Edge set:** always the circuit DEM's merged graph. Learned and uniform weights replace only the probabilities. Google's pij DEMs are used as shipped, each on the half it was not estimated from (odd/even), as their README recommends.
+- **Bootstrap:** 1000 resamples, seed 20261231, over the decoded shots only. It **does not include the uncertainty from estimating the weights**, so the intervals are narrower than a full analysis would give.
+- **Drift check** (optional in the plan): not run. The dataset has no timestamps or batch labels, and the README doesn't say the shot order is chronological.
+
+### Verification
+
+- `python scripts/google_heldout.py`: 132 s, 16 processes, 130 experiments, 6.5 M shots.
+  - The `pm_noise_model` row equals Phase 4's PyMatching count in **130 of 130** experiments.
+  - Half A vs half B total errors differ by 0.03% (UF) and 0.02% (MWPM).
+- **Clipping:** 928 of 155,716 edge estimates (0.60%) were clipped, all low (estimate below 1e-6). None were clipped high or had no real solution. The most in any half was 27.
+- **Mean ε over series:**
+
+  | Decoder | d = 3 | d = 5 |
+  |---|---|---|
+  | 1 UF, uniform | 0.04350 | 0.04853 |
+  | 2 MWPM, uniform | 0.04073 | 0.04768 |
+  | 3 MWPM, SI1000 | not run (deferred) | not run |
+  | 4 MWPM, noise-model DEM | 0.03717 | 0.03761 |
+  | 5 UF, our p_ij | 0.03779 | 0.04095 |
+  | 6 MWPM, our p_ij | 0.03658 | 0.03876 |
+  | + MWPM, Google pij | 0.03605 | 0.03713 |
+  | + UF, Google pij | 0.03722 | 0.03923 |
+
+  Per-series values with 95% intervals are in `results/google_heldout_eps.csv`.
+- **Per series (10):**
+  - MWPM with our p_ij beats the noise-model DEM in 6 of 8 d = 3 series, and loses in (3,5) X, (3,5) Z and both d = 5 series.
+  - Google's pij beats the noise-model DEM in all 10.
+  - UF with learned weights beats UF with uniform weights in all 10.
+- **Edge weights** (`surface_code_bZ_d5_r25_center_5_5`, from the even shots only, 2,742 edges): our estimates match Google's pij in the median (ratio 0.999), but scatter much more. The correlation of log10 p is 0.72 against Google's, against 0.95 between Google's and the noise model. That spread is what limits our weights at d = 5.
+- `pytest`: 71 passed (7 new): the (S11) spot check, recovering known probabilities from simulated shots, the three clipping cases, and two `graph_to_dem` round trips.
+
+### Waiting on
+
+Sai's review of the numbers above. The plan's "done when" condition for this phase.
