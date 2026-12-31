@@ -7,7 +7,7 @@ The source of truth for what is done. One entry per phase.
 | 0. Scaffold | Complete (2026-12-31) |
 | 1. Repetition code, simulated | Complete (2026-12-31) |
 | 2. Union-Find decoder in Rust | Complete (2026-12-31) |
-| 3. Surface code benchmarks | Complete except SI1000 (blocked, see entry) |
+| 3. Surface code benchmarks | Complete except SI1000 (deferred until ftqasm Phase 5) |
 | 4. Real data: loading and baseline | Not started |
 | 5. Learned edge weights and held-out comparison | Not started |
 | 6. Research note and polish | Not started |
@@ -185,7 +185,9 @@ CI: both jobs passed on the first push to `main` (run 52985487585). That run war
 
 ## Phase 3: Surface code benchmarks — Complete except SI1000 (2026-12-31)
 
-**SI1000 is not done.** The plan says to build SI1000 circuits with `ftqasm`'s `si1000` noise if that project's Phase 5 is done, and otherwise to stop and ask, without inventing rates. `ftqasm`'s log (`~/Desktop/ftqasm/IMPLEMENTATION_LOG.md`, read 2026-12-31) shows Phases 0–2 complete and Phase 5 not started, so no SI1000 rates were used anywhere. Everything else in the phase is done. How to proceed with SI1000 is an open question for Sai.
+**SI1000 is not done.** The plan says to build SI1000 circuits with `ftqasm`'s `si1000` noise if that project's Phase 5 is done, and otherwise to stop and ask, without inventing rates. `ftqasm`'s log (`~/Desktop/ftqasm/IMPLEMENTATION_LOG.md`, read 2026-12-31) shows Phases 0–2 complete and Phase 5 not started, so no SI1000 rates were used anywhere. Everything else in the phase is done.
+
+**Decision (Sai, 2026-12-31):** wait for `ftqasm`. The SI1000 benchmarks stay open until `ftqasm`'s Phase 5 provides its `si1000` noise; then come back to Phase 3 step 3 and add them. Until then, no SI1000 rates are used anywhere in this project.
 
 ### What was built
 
