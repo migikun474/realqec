@@ -4,6 +4,7 @@ import numpy as np
 import pytest
 
 from realqec.analysis import (
+    bootstrap_crossing,
     bootstrap_error_per_round,
     crossing_point,
     fit_error_per_round,
@@ -70,3 +71,18 @@ def test_paired_difference_z_counts_only_disagreements() -> None:
     # a alone wrong on 2 shots, b alone wrong on 1: z = (2 - 1) / sqrt(3).
     assert paired_difference_z(a, b) == pytest.approx(1 / math.sqrt(3))
     assert paired_difference_z(a, a) == 0.0
+
+
+def test_bootstrap_crossing_brackets_a_known_crossing() -> None:
+    # Two synthetic per-round curves that cross exactly at p = 0.01, with huge shot counts.
+    p = np.geomspace(0.005, 0.02, 7)
+    shots = np.full(p.shape, 10**9)
+    eps_small, eps_large = 0.02 * (p / 0.01), 0.02 * (p / 0.01) ** 3
+    errors_small = np.round(shots * eps_small)
+    errors_large = np.round(shots * eps_large)
+    point, low, high, misses = bootstrap_crossing(
+        np.log(p), (errors_small, shots, 1), (errors_large, shots, 1), 50, np.random.default_rng(1)
+    )
+    assert point == pytest.approx(0.01, rel=0.05)
+    assert low <= point <= high
+    assert misses == 0

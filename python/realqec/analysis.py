@@ -147,3 +147,33 @@ def paired_difference_z(wrong_a: np.ndarray, wrong_b: np.ndarray) -> float:
     if only_a + only_b == 0:
         return 0.0
     return (only_a - only_b) / float(np.sqrt(only_a + only_b))
+
+
+def bootstrap_crossing(
+    log_p: np.ndarray,
+    small: tuple[np.ndarray, np.ndarray, int],
+    large: tuple[np.ndarray, np.ndarray, int],
+    resamples: int,
+    rng: np.random.Generator,
+) -> tuple[float | None, float, float, int]:
+    """Crossing of two distances' per-round error curves, with a 95% bootstrap interval.
+
+    `small` and `large` are (errors, shots, rounds) on the grid `log_p`. Each resample redraws
+    every count from Binomial(shots, errors / shots). Returns the crossing (or None), the
+    interval (NaN if no resample crossed), and how many resamples did not cross.
+    """
+    (e_s, n_s, r_s), (e_l, n_l, r_l) = small, large
+    point = crossing_point(
+        log_p, per_round_error_rate(e_s, n_s, r_s), per_round_error_rate(e_l, n_l, r_l)
+    )
+    crossings = []
+    for _ in range(resamples):
+        b_s = rng.binomial(n_s, e_s / n_s)
+        b_l = rng.binomial(n_l, e_l / n_l)
+        c = crossing_point(
+            log_p, per_round_error_rate(b_s, n_s, r_s), per_round_error_rate(b_l, n_l, r_l)
+        )
+        if c is not None:
+            crossings.append(c)
+    low, high = np.percentile(crossings, [2.5, 97.5]) if crossings else (np.nan, np.nan)
+    return point, float(low), float(high), resamples - len(crossings)
