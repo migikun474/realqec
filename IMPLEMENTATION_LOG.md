@@ -528,7 +528,9 @@ None.
   | `download_google_2023` | 136 s |
   | `google_baseline` | 17 s |
   | `google_heldout` | 124 s |
-- **The `fig_surface_ler` time is unexplained.** The same script took 133 s in Phase 3, with the same release build and 16 workers. Afterwards, with none of our processes running, the machine's load average was still 5–7, so other software was competing for the CPU. **The cause has not been established.** Its outputs are still correct (below). README and the script say "about 10 minutes", which matches the phase-by-phase times, not this run.
+- **The `fig_surface_ler` time is explained by the laptop sleeping.** The system journal shows a suspend at 2026-12-31 22:11:34, about a minute into that script, and a resume at 23:19:18: 4,064 s asleep. The actual running time was therefore about 174 s for that script, and **about 663 s (11 minutes) for the whole reproduction**, in line with the README's "about 10 minutes".
+  - Re-timed on 2027-01-01 in the same clean clone: `fig_surface_ler.py` took 133 s, the same as in Phase 3.
+  - That run was with the power profile still set to `low-power`, so the power profile is not a factor.
 - **Comparison with the committed results:**
   - **Seeded, byte-identical (7 of 7):** `rep_uf_vs_mwpm.csv`, `rep_uf_vs_mwpm_p001.csv`, `google_baseline_experiments.csv`, `google_eps.csv`, `google_heldout_experiments.csv`, `google_heldout_eps.csv`, `google_edge_weights.csv`.
   - **sinter, statistical**, using a z-score per task on error rates:
