@@ -12,3 +12,4 @@ crate-type = ["cdylib"]
 [dependencies]
 uf_decoder = { path = "../uf_decoder" }
 pyo3 = { version = "0.30", features = ["extension-module", "abi3-py311"] }
+numpy = "0.30"
