@@ -199,3 +199,37 @@ The crossing points move to lower p as d grows (PyMatching: 1.22%, 1.18%, 1.10% 
 *Produced by `scripts/decode_timing.py`: single-threaded, after a warm-up, 20,000 shots timed three times.*
 
 Our Union-Find takes longer than PyMatching everywhere, and the gap grows with d and p, up to 3.5× at d = 9, p = 0.01. One reasonable guess, *not yet checked*: our "smallest step" growth runs one round per growth event and rescans every active cluster's frontier each round. With many defects, that is many rounds times many frontier nodes. PyMatching's sparse blossom is heavily optimised.
+
+## §4 Real hardware data: loading and a PyMatching baseline
+
+**What this phase does.** It downloads Google's 2023 surface-code data, measured on a real superconducting chip (each experiment uses up to 49 of its qubits). It documents its format (`docs/dataset_notes.md`), and writes loaders that check every file against that format. It then decodes all 130 surface-code experiments with PyMatching, configured the way Google configured it. Our predictions match the PyMatching predictions shipped with the dataset, so our pipeline reads the data correctly before Phase 5 starts changing the weights.
+
+**The one idea to explain in an interview.** On hardware there is no "true" noise model to build the decoder from. The matching graph's weights have to come from *somewhere*. Google ships one DEM derived from a Pauli noise model that approximates the hardware, and two DEMs re-weighted from the data, and the choice changes the logical error rate a lot. Phase 5 is about that choice.
+
+### From raw measurements to detection events
+
+The chip only gives measurement bits (`measurements.b8`). Between shots, the data qubits are also started in different patterns of 0s and 1s, recorded in `sweep.b8` (README). A detector is still "these measurements XOR to their expected value". Stim's `m2d` conversion takes the circuit, the measurements and the sweep bits, and produces the detection events and observable flips. We checked that it reproduces the dataset's `detection_events.b8` and `obs_flips_actual.01` exactly, in all 131 experiments.
+
+### Checking against the provided predictions
+
+Our PyMatching (v2.4) and the dataset's PyMatching file disagree on 8,448 of 6,500,000 shots (0.13%). That is expected: when two corrections have exactly equal weight, different versions can break the tie differently. The right question is whether either one is *more often wrong*. Only shots where exactly one of them is wrong say anything about that. If they are equally good, those shots should split roughly evenly: z = (only ours wrong − only theirs wrong) / √(sum) behaves like a standard normal. Only 2 of 130 experiments reach |z| ≥ 2, fewer than the 6 or so that chance alone would give. In total, ours made 1,861,332 errors and theirs 1,861,576.
+
+### Fitting the error per round
+
+The plan's model is P_L(r) = ½ (1 − (1 − 2ε)^r): every round fails independently with probability ε, and the logical qubit is flipped after an odd number of failures. Each patch and basis has 13 experiments (r = 1, 3, …, 25), and one ε is fitted to all 13 by maximum likelihood.
+
+**Tiny worked example** (d = 5, Z basis, our PyMatching, 50,000 shots each). Inverting the model one experiment at a time gives:
+
+| Rounds r | Errors | P_L | ε from that experiment alone |
+|---|---|---|---|
+| 1 | 408 | 0.00816 | 0.00816 |
+| 13 | 16,328 | 0.32656 | 0.03911 |
+| 25 | 21,902 | 0.43804 | 0.04007 |
+
+The joint fit gives ε = 0.0366. The single-experiment values are not constant: the first round costs much less than the later ones. A one-parameter model can't capture that, which is why the d = 5 curves in the figure sit slightly off the points. Whether to fit with an offset, or leave out the first rounds, is an open choice for Sai.
+
+![Google data: P_L vs rounds](../figures/google_logical_error_vs_rounds.png)
+
+*Produced by `scripts/google_baseline.py`.*
+
+Averaged over patches, PyMatching with the circuit DEM gives ε ≈ 0.0372 at d = 3 and 0.0376 at d = 5. So with this decoder, a bigger code is *not* better on this chip. The tensor-network predictions shipped with the dataset, which use the re-weighted DEMs and a far more expensive decoder, give 0.0289 and 0.0260: there, the bigger code wins. The decoder and its weights decide whether scaling up helps.

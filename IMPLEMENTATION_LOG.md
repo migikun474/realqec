@@ -8,7 +8,7 @@ The source of truth for what is done. One entry per phase.
 | 1. Repetition code, simulated | Complete (2026-12-31) |
 | 2. Union-Find decoder in Rust | Complete (2026-12-31) |
 | 3. Surface code benchmarks | Complete except SI1000 (deferred until ftqasm Phase 5) |
-| 4. Real data: loading and baseline | In progress: stopped for review of dataset notes |
+| 4. Real data: loading and baseline | Complete (2026-12-31) |
 | 5. Learned edge weights and held-out comparison | Not started |
 | 6. Research note and polish | Not started |
 
@@ -270,11 +270,17 @@ None.
 - `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test` (19 passed), `maturin develop`, `ruff check .`: passed.
 - CI: both jobs passed on the push of this phase (run 52994255519), on Python 3.11.
 
-## Phase 4: Real data — loading and baseline — In progress (2026-12-31)
+## Phase 4: Real data — loading and baseline — Complete (2026-12-31)
 
-Steps 1 and 2 are done. The work has stopped where the plan says to: before any loader is written, Sai reviews `docs/dataset_notes.md`.
+Steps 1 and 2 were done first, then work stopped for Sai's review of `docs/dataset_notes.md` before any loader was written. Sai approved the notes on 2026-12-31 by choosing "Approve, go on", the option that carried these answers to the three open questions:
 
-### Done so far
+1. The baseline covers the 130 surface-code experiments only.
+2. ε is fitted separately for each of the 10 (distance, patch, basis) series.
+3. Whether the pij DEMs become a comparison row is decided in Phase 5.
+
+The loaders still read any folder, the repetition code included.
+
+### Steps 1 and 2
 
 - `scripts/download_google_2023.py`: downloads `google_qec3v5_experiment_data.zip` from Zenodo record 6804040 into `data/`.
   - It checks the MD5 `a7fd8b481c3087090093106382dc217d`, read from <https://zenodo.org/api/records/6804040>, and the record URL is in a comment.
@@ -294,3 +300,88 @@ Steps 1 and 2 are done. The work has stopped where the plan says to: before any 
 ### Dependencies added
 
 None. The download script uses only the standard library.
+
+### Steps 3–5
+
+- `python/realqec/datasets.py`: `list_experiments(root, code=None)`, `parse_folder_name`, `load_experiment(path) -> Experiment`. An `Experiment` holds:
+  - `key`: code, basis, distance, rounds, centre, plus `key.patch`
+  - `shots`, `num_detectors`
+  - `circuit_ideal`, `circuit_noisy`
+  - `detection_events`: bit-packed `uint8`, shape `(shots, ceil(detectors / 8))`
+  - `obs_flips`: bool, shape `(shots,)`
+  - `dems`: whichever of `circuit`, `pij_from_even_for_odd`, `pij_from_odd_for_even` are present
+  - `predictions`: whichever of the four provided decoder files are present
+
+  Every read is checked, and a mismatch raises `DatasetFormatError` naming the file:
+  - folder name against `properties.yml`
+  - b8 file sizes
+  - zero padding bits
+  - 01 line counts and contents
+  - detector counts in the circuit and DEMs
+
+  `properties.yml` is read with a small parser that accepts only flat `key: value` lines, so no YAML dependency is needed. All 131 real folders load and pass every check, in 3.5 s.
+- `python/realqec/analysis.py`:
+  - `logical_error_after_rounds`
+  - `fit_error_per_round`: maximum likelihood with binomial counts, via `scipy.optimize.minimize_scalar`
+  - `bootstrap_error_per_round`: each experiment's error count is redrawn from Binomial(shots, errors/shots), which is the same as resampling its shots with replacement
+  - `paired_difference_z`: McNemar
+- `scripts/google_baseline.py` writes:
+  - `results/google_baseline_experiments.csv`
+  - `results/google_eps.csv`
+  - `results/google_baseline_meta.json`
+  - `figures/google_logical_error_vs_rounds.png`
+- `docs/learning_notes.md` §4.
+
+### Files touched
+
+`python/realqec/{datasets.py,analysis.py}`, `tests/{test_datasets.py,test_analysis.py}`, `scripts/{download_google_2023.py,google_baseline.py}`, `docs/{dataset_notes.md,learning_notes.md}`, the results and figure above, `pyproject.toml`, `README.md`, `IMPLEMENTATION_LOG.md`.
+
+### Dependencies added
+
+- `scipy` (≥ 1.18; 1.18.1 installed) as a declared runtime dependency, for the maximum-likelihood fit. It was already installed through `sinter`; it is now declared because `analysis.py` imports it directly. It is listed in the plan's Tooling section.
+
+### Key decisions
+
+- **Fit:** maximum likelihood of the plan's one-parameter model over *all* 13 round counts in a series, including r = 1, with no offset term.
+  - Fitting experiment by experiment shows ε rising from 0.008 at r = 1 to about 0.04 at r = 13–25 (d = 5, Z basis). The model is therefore an approximation, and the d = 5 fits visibly miss some curvature.
+  - Leaving out early rounds, or adding an offset, would give different ε. **Open question for Sai.**
+- **"Within statistical error"** is judged per experiment with the paired McNemar z, because both decoders see the same shots; |z| < 2 counts as within it.
+- **Bootstrap:** 1000 resamples, seed 20261231, via the binomial shortcut (equivalent to resampling shots).
+- **No comparison with the paper's reported ε.** The paper itself hasn't been read in this project yet, so no number from it is quoted. The reproduction target is the dataset's own PyMatching predictions, which the plan allows.
+
+### Verification
+
+- **Baseline reproduction** (`python scripts/google_baseline.py`, 19 s on 16 processes; 130 experiments, 6,500,000 shots):
+  - Our PyMatching and the provided PyMatching predictions differ on 8,448 shots (0.13%).
+  - Total errors: ours 1,861,332, provided 1,861,576.
+  - Paired z: 2 experiments of 130 have |z| ≥ 2. They are `surface_code_bX_d3_r21_center_7_5`, z = 2.00 (20,187 vs 20,183 errors, 4 differing shots), and `surface_code_bX_d5_r15_center_5_5`, z = −2.34 (18,123 vs 18,146, 97 differing shots). At |z| ≥ 2, about 6 of 130 would be expected by chance if there were no real difference, so this counts as **reproduced within statistical error**. Nothing was tuned.
+- **ε per series** (our PyMatching / the provided PyMatching file, with 95% bootstrap intervals; full table for all decoders in `results/google_eps.csv`):
+
+  | d | Centre | Basis | ε ours | ε provided |
+  |---|---|---|---|---|
+  | 3 | (3,5) | X | 0.03802 [0.03777, 0.03828] | 0.03803 [0.03778, 0.03829] |
+  | 3 | (3,5) | Z | 0.03810 [0.03784, 0.03833] | 0.03809 [0.03785, 0.03836] |
+  | 3 | (5,3) | X | 0.03904 [0.03877, 0.03929] | 0.03904 [0.03879, 0.03928] |
+  | 3 | (5,3) | Z | 0.03689 [0.03666, 0.03714] | 0.03689 [0.03665, 0.03714] |
+  | 3 | (5,7) | X | 0.03606 [0.03582, 0.03629] | 0.03606 [0.03581, 0.03630] |
+  | 3 | (5,7) | Z | 0.03766 [0.03741, 0.03792] | 0.03766 [0.03740, 0.03791] |
+  | 3 | (7,5) | X | 0.03685 [0.03663, 0.03709] | 0.03685 [0.03660, 0.03710] |
+  | 3 | (7,5) | Z | 0.03476 [0.03453, 0.03498] | 0.03476 [0.03455, 0.03498] |
+  | 5 | (5,5) | X | 0.03865 [0.03838, 0.03891] | 0.03870 [0.03845, 0.03894] |
+  | 5 | (5,5) | Z | 0.03658 [0.03635, 0.03681] | 0.03660 [0.03637, 0.03684] |
+
+- **Mean ε over series** (from `results/google_eps.csv`):
+
+  | Decoder | d = 3 | d = 5 |
+  |---|---|---|
+  | PyMatching (ours) | 0.0372 | 0.0376 |
+  | correlated matching (provided) | 0.0331 | 0.0319 |
+  | belief matching (provided) | 0.0299 | 0.0274 |
+  | tensor network (provided) | 0.0289 | 0.0260 |
+
+- `pytest`: 64 passed (12 new):
+  - 9 loader tests on a synthetic fixture written in the real format, including a repetition-code fixture to test the padding check
+  - 3 for the fit, the bootstrap and the paired z
+
+  No dataset is downloaded in CI.
+- `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test` (19 passed), `maturin develop`, `ruff check .`: passed.
