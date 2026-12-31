@@ -1,11 +1,12 @@
 """Phase 5: held-out comparison of edge weights on Google's 2023 surface-code data.
 
-Decoders, as in IMPLEMENTATION_PLAN.md Phase 5 (row 3, SI1000, waits on ftqasm), plus the two
-pij rows Sai asked for:
+Decoders, as in IMPLEMENTATION_PLAN.md Phase 5, plus the two pij rows Sai asked for:
 
     1  uf_uniform        UF, every edge p = UNIFORM_P (only equality matters)
     2  pm_uniform        PyMatching, uniform
-    3  pm_si1000         not run: SI1000 is deferred until ftqasm Phase 5
+    3  pm_si1000         PyMatching, SI1000 (realqec.si1000) on the dataset's circuit_ideal.stim,
+                         at the p whose expected detection fraction matches the training half,
+                         held out like our weights (fit on A to decode B, and the reverse)
     4  pm_noise_model    PyMatching, the dataset's circuit_detector_error_model.dem
     5  uf_learned        UF, our p_ij weights (realqec.pij), held out
     6  pm_learned        PyMatching, our p_ij weights, held out
@@ -59,6 +60,7 @@ from realqec.analysis import bootstrap_error_per_round, fit_error_per_round  # n
 from realqec.datasets import list_experiments, load_experiment  # noqa: E402
 from realqec.dem_graph import Edge, MatchingGraph, dem_to_matching_graph, graph_to_dem  # noqa: E402
 from realqec.pij import P_MAX, P_MIN, estimate_edge_probabilities  # noqa: E402
+from realqec.si1000 import add_si1000_noise, fit_si1000_strength  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_DATA = ROOT / "data" / "google_qec3v5_experiment_data"
@@ -78,6 +80,7 @@ MOST_DIFFERENT = 20
 DECODERS = [
     "uf_uniform",
     "pm_uniform",
+    "pm_si1000",
     "pm_noise_model",
     "uf_learned",
     "pm_learned",
@@ -87,6 +90,7 @@ DECODERS = [
 LABELS = {
     "uf_uniform": "UF, uniform",
     "pm_uniform": "MWPM, uniform",
+    "pm_si1000": "MWPM, SI1000 at fitted p",
     "pm_noise_model": "MWPM, dataset noise-model DEM",
     "uf_learned": "UF, our p_ij",
     "pm_learned": "MWPM, our p_ij",
@@ -154,6 +158,23 @@ def evaluate(args: tuple[int, Path]) -> dict:
         row[f"{name}_errors"] = errors_with(
             decode, google_for_odd, packed[odd], actual[odd]
         ) + errors_with(decode, google_for_even, packed[even], actual[even])
+    # Row 3: SI1000 at the p that matches each training half's mean detection fraction.
+    detections = np.unpackbits(packed, axis=1, count=experiment.num_detectors, bitorder="little")
+    p_a = fit_si1000_strength(experiment.circuit_ideal, float(detections[half_a].mean()))
+    p_b = fit_si1000_strength(experiment.circuit_ideal, float(detections[half_b].mean()))
+    dem_si_a = add_si1000_noise(experiment.circuit_ideal, p_a).detector_error_model(
+        decompose_errors=True
+    )
+    dem_si_b = add_si1000_noise(experiment.circuit_ideal, p_b).detector_error_model(
+        decompose_errors=True
+    )
+    on_b = errors_with("pm", dem_si_a, packed[half_b], actual[half_b])
+    on_a = errors_with("pm", dem_si_b, packed[half_a], actual[half_a])
+    row["pm_si1000_errors"] = on_a + on_b
+    row["pm_si1000_errors_on_a"] = on_a
+    row["pm_si1000_errors_on_b"] = on_b
+    row["si1000_p_fit_on_a"] = p_a
+    row["si1000_p_fit_on_b"] = p_b
     row["edges"] = len(reference.edges)
     for label, clip in (("a", clip_a), ("b", clip_b)):
         row[f"clipped_low_{label}"] = clip.low
