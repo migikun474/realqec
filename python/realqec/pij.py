@@ -50,10 +50,42 @@ def pair_probability(x_i: np.ndarray, x_j: np.ndarray, x_ij: np.ndarray) -> np.n
         return 0.5 - 0.5 * np.sqrt(1 - 4 * covariance / denominator)
 
 
-def detection_statistics(packed: np.ndarray, num_detectors: int) -> tuple[np.ndarray, np.ndarray]:
-    """<x_i> for every detector and <x_i x_j> for every pair, from bit-packed shots."""
-    x = np.unpackbits(packed, axis=1, count=num_detectors, bitorder="little").astype(np.float64)
-    return x.mean(axis=0), (x.T @ x) / x.shape[0]
+# Detector columns unpacked at a time when turning shots into per-detector bitsets.
+_COLUMN_BYTES = 256
+# Edges handled at a time when counting coincidences.
+_EDGE_CHUNK = 4096
+
+
+def detector_bitsets(packed: np.ndarray, num_detectors: int) -> np.ndarray:
+    """Transpose bit-packed shots into one packed bitset per detector, shape
+    `(num_detectors, ceil(shots / 8))`, without unpacking every shot at once."""
+    shots = packed.shape[0]
+    rows = np.empty((num_detectors, (shots + 7) // 8), dtype=np.uint8)
+    for start in range(0, packed.shape[1], _COLUMN_BYTES):
+        chunk = np.unpackbits(packed[:, start : start + _COLUMN_BYTES], axis=1, bitorder="little")
+        first, last = 8 * start, min(8 * start + chunk.shape[1], num_detectors)
+        rows[first:last] = np.packbits(chunk[:, : last - first].T, axis=1)
+    return rows
+
+
+def edge_statistics(
+    packed: np.ndarray, num_detectors: int, us: np.ndarray, vs: np.ndarray
+) -> tuple[np.ndarray, np.ndarray]:
+    """<x_i> for every detector, and <x_u x_v> for each pair (us[k], vs[k]).
+
+    Counts coincidences with bitwise AND and popcount on per-detector bitsets, so memory grows
+    with the number of edges, not with the square of the number of detectors. The counts are
+    exact integers, so the averages equal those of a dense computation.
+    """
+    shots = packed.shape[0]
+    rows = detector_bitsets(packed, num_detectors)
+    mean = np.bitwise_count(rows).sum(axis=1, dtype=np.int64) / shots
+    pair_mean = np.empty(len(us))
+    for start in range(0, len(us), _EDGE_CHUNK):
+        u, v = us[start : start + _EDGE_CHUNK], vs[start : start + _EDGE_CHUNK]
+        both = np.bitwise_count(rows[u] & rows[v]).sum(axis=1, dtype=np.int64)
+        pair_mean[start : start + _EDGE_CHUNK] = both / shots
+    return mean, pair_mean
 
 
 def estimate_edge_probabilities(
@@ -65,13 +97,13 @@ def estimate_edge_probabilities(
     then each boundary edge from its detector's other (clipped) edges.
     """
     n, boundary = graph.num_detectors, graph.boundary
-    mean, pair_mean = detection_statistics(packed, n)
     edges = list(graph.edges)
     p = np.empty(len(edges))
-    pair = np.array([e.v != boundary for e in edges])
-    us = np.array([e.u for e in edges])
-    vs = np.array([e.v if e.v != boundary else e.u for e in edges])
-    p[pair] = pair_probability(mean[us[pair]], mean[vs[pair]], pair_mean[us[pair], vs[pair]])
+    pair = np.array([e.v != boundary for e in edges], dtype=bool)
+    us = np.array([e.u for e in edges], dtype=np.int64)
+    vs = np.array([e.v if e.v != boundary else e.u for e in edges], dtype=np.int64)
+    mean, pair_mean = edge_statistics(packed, n, us[pair], vs[pair])
+    p[pair] = pair_probability(mean[us[pair]], mean[vs[pair]], pair_mean)
     no_real = int(np.count_nonzero(np.isnan(p[pair])))
     p[pair] = np.where(np.isnan(p[pair]), P_MAX, p[pair])
     low = int(np.count_nonzero(p[pair] < P_MIN))

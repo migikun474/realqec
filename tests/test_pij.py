@@ -2,7 +2,13 @@ import numpy as np
 import pytest
 
 from realqec.dem_graph import Edge, MatchingGraph, dem_to_matching_graph, graph_to_dem
-from realqec.pij import P_MAX, P_MIN, estimate_edge_probabilities, pair_probability
+from realqec.pij import (
+    P_MAX,
+    P_MIN,
+    edge_statistics,
+    estimate_edge_probabilities,
+    pair_probability,
+)
 from realqec.sim import repetition_memory_circuit, surface_memory_circuit
 
 
@@ -92,3 +98,15 @@ def test_graph_to_dem_round_trips(circuit) -> None:
     dem = graph_to_dem(graph)
     assert dem.num_detectors == graph.num_detectors
     assert dem_to_matching_graph(dem) == graph
+
+
+def test_edge_statistics_equal_the_dense_computation() -> None:
+    rng = np.random.default_rng(4)
+    shots, n = 1001, 37  # neither a multiple of 8
+    x = rng.random((shots, n)) < 0.2
+    packed = np.packbits(x, axis=1, bitorder="little")
+    us, vs = rng.integers(0, n, 200), rng.integers(0, n, 200)
+    mean, pair_mean = edge_statistics(packed, n, us, vs)
+    dense = x.astype(np.float64)
+    assert np.array_equal(mean, dense.mean(axis=0))
+    assert np.array_equal(pair_mean, ((dense.T @ dense) / shots)[us, vs])
