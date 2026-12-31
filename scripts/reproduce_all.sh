@@ -4,7 +4,7 @@
 # Run from the repository root, in an environment where `maturin develop --extras dev` has
 # been run (see README.md). Downloads the 315.5 MB Google dataset into data/ if it is not
 # already there. Takes about 20 minutes on a 16-thread laptop (keep it awake: a suspend
-# stretches the wall-clock time).
+# stretches the wall-clock time). WILLOW=1 adds the Willow stretch phase (5.7 GB, over an hour).
 #
 # Numbers from sinter-sampled scripts (fig_rep_threshold, fig_surface_ler, surface_threshold,
 # surface_si1000, biased_xzzx)
@@ -43,5 +43,12 @@ run python scripts/google_heldout.py
 # Stretch phases: S3 thread scaling (idle machine), S2 XZZX vs CSS under biased noise.
 run python scripts/decode_threads.py
 run python scripts/biased_xzzx.py
+# Stretch phase S1 (Willow) only when asked: it downloads 5.7 GB and takes over an hour.
+if [ "${WILLOW:-0}" = "1" ]; then
+    run python scripts/download_willow.py
+    run python scripts/willow_heldout.py
+else
+    echo "== skipping Willow (S1); run with WILLOW=1 to include it =="
+fi
 
 echo "All figures and tables regenerated in $SECONDS s."
