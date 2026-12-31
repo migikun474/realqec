@@ -6,7 +6,7 @@ The source of truth for what is done. One entry per phase.
 |---|---|
 | 0. Scaffold | Complete (2026-12-31) |
 | 1. Repetition code, simulated | Complete (2026-12-31) |
-| 2. Union-Find decoder in Rust | Not started |
+| 2. Union-Find decoder in Rust | Complete (2026-12-31) |
 | 3. Surface code benchmarks | Not started |
 | 4. Real data: loading and baseline | Not started |
 | 5. Learned edge weights and held-out comparison | Not started |
@@ -114,3 +114,70 @@ CI: both jobs passed on the first push to `main` (run 52985487585). That run war
 - Crossings read off the figure by eye (not fitted; Phase 3 sets the method): phenomenological about 0.12–0.16, circuit level about 0.05–0.06. Code-capacity curves only meet near 0.4–0.5, where every distance fails about half the time.
 - `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test`, `maturin develop`, `ruff check .`: passed.
 - CI: both jobs passed on the push of this phase (run 52988281987), on Python 3.11.
+
+## Phase 2: Union-Find decoder in Rust — Complete (2026-12-31)
+
+### What was built
+
+- `crates/uf_decoder` (pure Rust, `#![forbid(unsafe_code)]`, `#![warn(missing_docs)]`):
+  - `weight_from_probability(p) -> Result<u32, WeightError>`: w = round(1000 · ln((1−p)/p)), clamped to at least 1. Rejects p ≥ 0.5 (`TooLikely`), and also p ≤ 0 or NaN (`NotPositive`).
+  - `Edge { u, v, weight, obs_mask }` and `Decoder::new(num_detectors, edges) -> Self` (node `num_detectors` is the boundary). It panics on an endpoint above the boundary, a self-loop or weight 0.
+  - `Decoder::decode(&mut self, defects: &[usize]) -> u64`: weighted Union-Find with half-edge growth (Delfosse & Nickerson 2021), union by size and path halving, then peeling of a spanning forest. Trees that touch the boundary are rooted at it.
+- `crates/uf_py`: `realqec._core.UFDecoder(num_detectors, edges)` with `edges` as `(u, v, p, obs_mask)`, plus `decode(syndrome: bool array) -> int`, `decode_batch(packed: uint8 array) -> uint64 array` (Stim `b8` layout, GIL released while decoding) and `num_detectors`. Invalid edges, syndrome lengths and packed widths raise `ValueError` naming the problem.
+- `python/realqec/uf.py`: `realqec.UFDecoder`, a Python subclass adding `UFDecoder.from_dem(dem)`, built on `dem_graph.py`. `python/realqec/_core.pyi` gives type stubs.
+- `python/realqec/analysis.py`: `count_logical_errors(circuit, shots, seed)` samples with a seeded Stim sampler and decodes the same shots with UF and PyMatching. `packed_to_masks` turns bit-packed observables into `uint64` masks.
+- `scripts/fig_rep_uf_vs_mwpm.py` writes `results/rep_uf_vs_mwpm.csv` (the sweep), `results/rep_uf_vs_mwpm_p001.csv` (p = 0.01), `results/rep_uf_vs_mwpm_meta.json` and `figures/rep_uf_vs_mwpm.png`.
+- `docs/learning_notes.md` §2.
+
+### Files touched
+
+`crates/uf_decoder/{Cargo.toml,src/lib.rs,src/weights.rs,src/decoder.rs,tests/repetition_code.rs}`, `crates/uf_py/{Cargo.toml,src/lib.rs}`, `Cargo.lock`, `python/realqec/{__init__.py,uf.py,_core.pyi,analysis.py}`, `tests/test_uf.py`, `scripts/fig_rep_uf_vs_mwpm.py`, `results/rep_uf_vs_mwpm*.{csv,json}`, `figures/rep_uf_vs_mwpm.png`, `pyproject.toml`, `docs/learning_notes.md`, `README.md`, `IMPLEMENTATION_LOG.md`.
+
+### Dependencies added
+
+- `numpy` crate 0.30.0 (Rust, `uf_py` only): reads and returns NumPy arrays directly in the bindings. It is the version that matches `pyo3` 0.30.
+- `proptest` 1.12 (Rust, dev-dependency of `uf_decoder`): the property test the plan asks for.
+- No new Python dependencies.
+
+### Key decisions
+
+- **Integer growth steps.** The smallest step is `ceil(remaining / rate)`, where rate is 2 when both ends of an edge are active. So an edge growing from both ends with an odd remainder overshoots by at most 1 weight unit (1/1000 of a log-likelihood unit); growth is clamped at the weight. This keeps everything in integers.
+- **One boundary node.** Clusters that both reach the boundary merge through it. Any cluster containing the boundary is inactive, so the merge changes nothing about growth, and peeling roots that tree at the boundary.
+- **Edge cases with no error path in the planned API** (`decode -> u64`): a detector listed twice cancels out, and defects that cannot be paired at all (for example, on a detector with no edges) are left uncorrected rather than looping forever. Rust panics on an out-of-range defect; Python checks first and raises.
+- **p ≤ 0 is rejected as well as p ≥ 0.5.** The plan only names p ≥ 0.5, but ln((1−p)/p) has no finite value at p = 0.
+- **`decode_batch` ignores padding bits** past `num_detectors` in each packed row, as Stim pads with zeros.
+- **No allocation in `decode`, at all.** Every work list is sized in `new()` for its largest possible length, and cluster frontiers are linked lists threaded through one preallocated array, so merging them is O(1) and never allocates. `decode_never_grows_its_work_lists` decodes 1,200 syndromes of 2–100% density on a 6×6 grid and checks that no capacity changes. Temporarily shrinking one buffer made that test fail, so it does catch growth.
+- **Release builds by default.** `[tool.maturin] profile = "release"`, so plain `maturin develop` builds an optimised extension. An informal check showed the debug build decoding about 8× slower; timing proper is Phase 3.
+- **Factor-of-3 test.** `test_uf_is_within_factor_3_of_pymatching_at_p_001` runs all 12 Phase 1 circuits at p = 0.01 on 100,000 seeded shots, and asserts `uf_errors ≤ 3 · max(mwpm_errors, 10)`. Below 10 PyMatching errors the ratio is too noisy, so UF is then allowed up to 30.
+
+### Verification
+
+- `cargo test`: 19 passed.
+  - 10 decoder unit tests: empty syndrome, single defect next to the boundary, two adjacent defects, lighter path wins, duplicate defect cancels, isolated defect returns, a reused decoder matches a fresh one, no work-list growth, and two panics
+  - 4 weight tests and 1 version test
+  - 3 property and graph tests on a d = 5, 5-round repetition-code graph: every single edge error decodes to its own obs_mask under random weights within a factor of 1.5, and also with uniform weights; a reused decoder equals a fresh one on random syndromes
+  - 1 bit-unpacking test in `uf_py`
+- `pytest`: 43 passed (27 new): small-graph decoding, Stim bit packing, error messages, `decode_batch` equals `decode`, single data-qubit errors on d = 5, and the factor-of-3 test on all 12 circuits.
+- `python scripts/fig_rep_uf_vs_mwpm.py` (79 s): UF vs PyMatching at p = 0.01, 1,000,000 seeded shots per circuit (seeds 1,000,000 + i):
+
+  | Noise | d | UF errors | MWPM errors | UF / MWPM |
+  |---|---|---|---|---|
+  | code capacity | 3 | 367 | 367 | 1.000 |
+  | code capacity | 5 | 14 | 14 | 1.000 |
+  | code capacity | 7 | 0 | 0 | n/a |
+  | code capacity | 9 | 0 | 0 | n/a |
+  | phenomenological | 3 | 1614 | 1626 | 0.993 |
+  | phenomenological | 5 | 93 | 88 | 1.057 |
+  | phenomenological | 7 | 5 | 7 | 0.714 |
+  | phenomenological | 9 | 1 | 0 | n/a |
+  | circuit level | 3 | 7095 | 7102 | 0.999 |
+  | circuit level | 5 | 1505 | 1451 | 1.037 |
+  | circuit level | 7 | 286 | 276 | 1.036 |
+  | circuit level | 9 | 63 | 60 | 1.050 |
+
+  Every ratio is far inside the factor of 3, so nothing needed investigating. The counts below about 10 are too small to read as a ratio.
+- Sweep (100,000 shots per point, the Phase 1 p ranges, seeds 2,000,000 + i). Over the points where PyMatching made at least 10 errors, UF / MWPM was:
+  - code capacity: exactly 1.000 at all 35 points
+  - phenomenological: 0.996–1.154 (37 points; worst d = 7, p = 0.027: 30 vs 26)
+  - circuit level: 0.871–1.103 (39 points)
+- `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `maturin develop`, `ruff check .`: passed.

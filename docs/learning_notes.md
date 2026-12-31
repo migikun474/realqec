@@ -88,3 +88,54 @@ Increasing d adds qubits, and each one is another place for errors. It also mean
 - **the threshold** is the p where the curves for different d cross.
 
 Reading the crossings off the figure by eye: about 0.12–0.16 for phenomenological noise and about 0.05–0.06 for circuit-level noise. Circuit-level noise has more places for errors to enter (every gate and reset), so its threshold is lower. In the code-capacity panel, the curves only come together near 0.4–0.5, where every distance fails about half the time. These are rough visual readings, not fitted estimates; Phase 3 defines the method for estimating thresholds properly.
+
+## §2 The Union-Find decoder
+
+**What this phase does.** It writes our own decoder in Rust (`crates/uf_decoder`) and makes it callable from Python as `realqec.UFDecoder`. It takes the matching graph from §1 and a list of fired detectors, and returns which logical observables it thinks were flipped. It is then compared with PyMatching on the same shots.
+
+**The one idea to explain in an interview.** PyMatching finds the minimum-weight explanation exactly. Union-Find gets close to it much more cheaply. It grows a *cluster* around each fired detector, and merges clusters when they touch. A cluster stops growing as soon as it can explain itself: it holds an even number of defects (they can pair up inside it), or it touches the boundary (a lone defect can pair with the boundary). Then any explanation inside each cluster will do, and peeling a spanning tree finds one in linear time. The name comes from the *union-find* data structure that tracks which cluster each node is in. With union by size and path compression, a lookup costs almost O(1).
+
+### Edge weights
+
+Each edge gets an integer weight w = round(1000 · ln((1 − p) / p)):
+
+- a likely error (large p) gets a light edge, and an unlikely one a heavy edge;
+- adding the weights along a path is the same as multiplying the probabilities, so the lightest explanation is the most likely one (for independent errors);
+- the factor 1000 keeps three decimal places of ln((1 − p) / p) in an integer;
+- p ≥ 0.5 would give a weight ≤ 0, so such edges are rejected, and weights are at least 1.
+
+For example, p = 0.01 gives 1000 · ln 99 ≈ 4595.
+
+### Growth, one round at a time
+
+A cluster is **active** while it has an odd number of defects and does not touch the boundary. Each round:
+
+1. Look at every edge leaving an active cluster. If the cluster on the other side is also active, the edge grows from both ends (rate 2); otherwise from one (rate 1).
+2. Pick the **smallest step** that will fully grow at least one of those edges: the minimum of `ceil(remaining / rate)`.
+3. Grow every one of those edges by that step from each active side.
+4. **Fuse** the clusters at both ends of every edge that is now fully grown.
+
+The process stops when no cluster is active. Jumping straight to the next "edge becomes fully grown" event is what keeps the number of rounds small, even though the weights are in the thousands.
+
+### Peeling
+
+Inside each cluster, take a spanning tree of the fully grown edges. Clusters that touch the boundary are rooted at the boundary. Walk the tree from the leaves inwards. When a node holds a defect, put its tree edge in the correction and pass the defect up to its parent. Every defect gets paired: with another defect, or with the boundary at the root. The answer is the XOR of the correction edges' observable masks.
+
+### Tiny worked example
+
+A chain `boundary –30– D0 –10– D1 –10– D2 –30– boundary`, with defects at D0 and D2:
+
+1. **Round 1.** The active clusters are {D0} and {D2}. Their edges D0–D1 and D1–D2 each lead to the untouched node D1, so each grows at rate 1 and needs 10. The boundary edges need 30. So the smallest step is 10.
+2. Both inner edges become fully grown, and D0, D1 and D2 fuse into one cluster with two defects: even, so no longer active. **Growth stops.** The boundary edges grew to 10 out of 30, which doesn't matter.
+3. **Peeling.** The tree is D0 – D1 – D2. D2 is a leaf holding a defect, so D1–D2 goes in the correction and the defect moves to D1. D1 now holds a defect, so D0–D1 goes in, and the defect moves to D0. It cancels with D0's own defect.
+4. **Answer.** The correction is {D0–D1, D1–D2}, weight 20, rather than the two boundary edges, weight 60. Neither inner edge flips the observable, so the prediction is 0.
+
+If the defects were D0 and D1 instead, both ends of D0–D1 would be active. The edge would grow from both sides and be fully grown after `ceil(10 / 2) = 5`.
+
+### How close is it to PyMatching?
+
+![Union-Find vs PyMatching on the repetition code](../figures/rep_uf_vs_mwpm.png)
+
+*Produced by `scripts/fig_rep_uf_vs_mwpm.py`; both decoders see the same seeded shots.*
+
+On these repetition-code circuits, Union-Find is almost as accurate as PyMatching. Where PyMatching made at least 10 errors, Union-Find made between 0.87× and 1.15× as many. Under code-capacity noise the two made exactly the same number of errors at every point. That fits the graph: with perfect measurements it splits into one separate chain per round, and both decoders pick the same, lighter side of each chain. Phase 3 will test the harder case, the surface code, where Union-Find's shortcuts are expected to cost more.

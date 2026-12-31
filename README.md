@@ -2,7 +2,7 @@
 
 A Union-Find decoder for quantum error correction, written in Rust with Python bindings. It is benchmarked under simulated noise models of increasing realism and then used to decode Google's published surface-code hardware data, including with edge weights learned from that data.
 
-**Status:** Phase 1 complete (repetition code, simulated).
+**Status:** Phase 2 complete (Union-Find decoder in Rust, with Python bindings).
 
 ![Repetition-code logical error rate vs p](figures/rep_code_threshold.png)
 
