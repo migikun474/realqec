@@ -139,3 +139,63 @@ If the defects were D0 and D1 instead, both ends of D0–D1 would be active. The
 *Produced by `scripts/fig_rep_uf_vs_mwpm.py`; both decoders see the same seeded shots.*
 
 On these repetition-code circuits, Union-Find is almost as accurate as PyMatching. Where PyMatching made at least 10 errors, Union-Find made between 0.87× and 1.15× as many. Under code-capacity noise the two made exactly the same number of errors at every point. That fits the graph: with perfect measurements it splits into one separate chain per round, and both decoders pick the same, lighter side of each chain. Phase 3 will test the harder case, the surface code, where Union-Find's shortcuts are expected to cost more.
+
+## §3 Surface code benchmarks under circuit-level noise
+
+**What this phase does.** It moves from the repetition code to the surface code, the code real hardware uses, under uniform circuit-level noise. It measures three things for both decoders: the logical error per round, the threshold, and the decode time. The Union-Find decoder now plugs into `sinter` like any built-in decoder (`realqec.sinter_adapter`).
+
+**The one idea to explain in an interview.** The surface code is two repetition codes woven together, one against bit flips and one against phase flips. Below threshold, every step up in distance divides the logical error rate. Our Union-Find decoder reaches about the same threshold as PyMatching, 1.04% against 1.10% here, and stays within about 1.2× of its accuracy. But it is 1.0–3.5× slower on this machine, even though Union-Find is meant to be the fast one. The implementation matters as much as the algorithm.
+
+### Repetition code vs surface code
+
+**What each protects against.** A qubit can suffer a bit flip (X error), a phase flip (Z error), or both at once (Y). The repetition code catches only bit flips. Its checks compare neighbours with Z ⊗ Z, which cannot see phase. A single Z error anywhere flips the phase of the whole encoded state, so against phase flips the repetition code is worse than no code. The surface code catches both.
+
+**Stabilizers, starting from the repetition code.** Each repetition-code check is a *stabilizer*: an operator, here Z₀Z₁, whose value is +1 on every valid code state. Measuring it leaves the encoded information alone; an X error on either qubit flips its value to −1, and that −1 is what makes a detector fire. The surface code keeps this idea and adds a second kind of check:
+
+- **Z-type stabilizers** (Z on the 2 or 4 qubits around a square) catch X errors, like the repetition code's checks.
+- **X-type stabilizers** (X on the qubits around a square) catch Z errors: the same construction with X and Z swapped.
+
+Lay the data qubits on a d × d grid and put the two kinds of check on alternate squares, like a chessboard. The result is two repetition codes woven together: one in each direction, one against bit flips and one against phase flips. All the checks can be measured without disturbing each other. Every X-type square shares an even number of qubits (0 or 2) with every Z-type square, and that makes the two operators commute.
+
+**Qubits per distance** (counted from the Stim circuits used here):
+
+| d | Repetition: d data + (d − 1) measure | Surface: d² data + (d² − 1) measure |
+|---|---|---|
+| 3 | 5 | 17 |
+| 5 | 9 | 49 |
+| 7 | 13 | 97 |
+| 9 | 17 | 161 |
+
+The repetition code grows linearly (2d − 1) and the surface code quadratically (2d² − 1).
+
+**Why both kinds of stabilizer appear in a Z-memory experiment.** `rotated_memory_z` reads the logical qubit in the Z basis, so only X errors can flip the observable, and only Z-type detectors see those. Stim still turns X-type checks into detectors from round 2 onwards, for (d² − 1)·d detectors in all. With `decompose_errors=True`, a Y error becomes one edge among the Z-type detectors and one among the X-type detectors. The X-type edges never flip this observable. In an X-memory experiment the roles swap.
+
+**What the comparison shows.** Under the same circuit-level noise, the repetition code reaches far lower logical error rates than the surface code: at p = 0.01 and d = 9, about 6 × 10⁻⁶ per round against 1.5 × 10⁻². It fights only half the errors with far fewer qubits that can fail. The surface code is solving the problem a quantum computer actually has.
+
+### Logical error per round
+
+A memory experiment that runs r rounds fails with probability P_L per shot. If each round independently fails with probability ε, the logical qubit ends up flipped when an odd number of rounds failed, so
+
+P_L = ½ (1 − (1 − 2ε)^r),  so  ε = ½ (1 − (1 − 2P_L)^(1/r)).
+
+**Tiny worked example.** PyMatching on d = 3 at p = 0.01 failed 1026 times in 17,681 shots of 3 rounds, so P_L = 0.0580. Then ε = ½ (1 − (1 − 0.1161)^(1/3)) = 0.0201 per round, which is the d = 3 point at p = 0.01 in the figure. Dividing by rounds instead (0.0580 / 3 = 0.0193) is close for small rates, but not right.
+
+![Logical error per round, surface and repetition codes](../figures/surface_ler.png)
+
+*Produced by `scripts/fig_surface_ler.py`.*
+
+### Threshold
+
+![Surface-code threshold](../figures/surface_threshold.png)
+
+*Produced by `scripts/surface_threshold.py`, which also documents the method: a denser p grid, the crossing of each neighbouring pair of distances interpolated in ln p, and a 1000-resample bootstrap for the 95% interval.*
+
+The crossing points move to lower p as d grows (PyMatching: 1.22%, 1.18%, 1.10% for the 3/5, 5/7 and 7/9 pairs). So the d = 7/9 crossing is the best estimate here, but it is still an upper-leaning estimate of the true threshold.
+
+### Speed
+
+![Decode time per round](../figures/decode_timing.png)
+
+*Produced by `scripts/decode_timing.py`: single-threaded, after a warm-up, 20,000 shots timed three times.*
+
+Our Union-Find takes longer than PyMatching everywhere, and the gap grows with d and p, up to 3.5× at d = 9, p = 0.01. One reasonable guess, *not yet checked*: our "smallest step" growth runs one round per growth event and rescans every active cluster's frontier each round. With many defects, that is many rounds times many frontier nodes. PyMatching's sparse blossom is heavily optimised.

@@ -7,7 +7,7 @@ The source of truth for what is done. One entry per phase.
 | 0. Scaffold | Complete (2026-12-31) |
 | 1. Repetition code, simulated | Complete (2026-12-31) |
 | 2. Union-Find decoder in Rust | Complete (2026-12-31) |
-| 3. Surface code benchmarks | Not started |
+| 3. Surface code benchmarks | Complete except SI1000 (blocked, see entry) |
 | 4. Real data: loading and baseline | Not started |
 | 5. Learned edge weights and held-out comparison | Not started |
 | 6. Research note and polish | Not started |
@@ -182,3 +182,87 @@ CI: both jobs passed on the first push to `main` (run 52985487585). That run war
   - circuit level: 0.871–1.103 (39 points)
 - `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `maturin develop`, `ruff check .`: passed.
 - CI: both jobs passed on the push of this phase (run 52992007794), on Python 3.11.
+
+## Phase 3: Surface code benchmarks — Complete except SI1000 (2026-12-31)
+
+**SI1000 is not done.** The plan says to build SI1000 circuits with `ftqasm`'s `si1000` noise if that project's Phase 5 is done, and otherwise to stop and ask, without inventing rates. `ftqasm`'s log (`~/Desktop/ftqasm/IMPLEMENTATION_LOG.md`, read 2026-12-31) shows Phases 0–2 complete and Phase 5 not started, so no SI1000 rates were used anywhere. Everything else in the phase is done. How to proceed with SI1000 is an open question for Sai.
+
+### What was built
+
+- `python/realqec/sinter_adapter.py`: `UnionFindDecoder(sinter.Decoder)` and `CompiledUnionFind(sinter.CompiledDecoder)`, plus `sinter_decoders()` → `{"uf": ...}`.
+  - Written against **sinter 1.16.0**, whose interface is `compile_decoder_for_dem(*, dem)` and `decode_shots_bit_packed(*, bit_packed_detection_event_data)`, read from the installed package's source.
+  - sinter only promises contiguous *rows*, so the adapter makes the array contiguous before calling `decode_batch`.
+- `python/realqec/sim.py`: `surface_memory_circuit(distance, p, rounds=None)`, Stim's `surface_code:rotated_memory_z` with the same four circuit-level noise arguments as Phase 1.
+- `python/realqec/analysis.py`: `masks_to_packed` (the inverse of `packed_to_masks`), `per_round_error_rate`, `crossing_point`.
+- `scripts/fig_surface_ler.py` → `results/surface_ler.csv`, `results/surface_ler_meta.json`, `figures/surface_ler.png`
+- `scripts/surface_threshold.py` → `results/surface_threshold_sweep.csv`, `results/surface_thresholds.csv`, `results/surface_threshold_meta.json`, `figures/surface_threshold.png`
+- `scripts/decode_timing.py` → `results/decode_timing.csv`, `results/decode_timing_meta.json` (records the CPU model), `figures/decode_timing.png`
+- `docs/learning_notes.md` §3, including the code-comparison note: 486 words by `wc -w`, so under the 500-word limit.
+
+### Files touched
+
+`python/realqec/{sinter_adapter.py,sim.py,analysis.py}`, `tests/{test_sinter_adapter.py,test_analysis.py}`, `scripts/{fig_surface_ler.py,surface_threshold.py,decode_timing.py}`, the results and figures above, `docs/learning_notes.md`, `README.md`, `IMPLEMENTATION_LOG.md`.
+
+### Dependencies added
+
+None.
+
+### Key decisions
+
+- **Main sweep** (as the plan specifies): 10 log-spaced p from 1e-4 to 1e-2, d ∈ {3, 5, 7, 9}, rounds = d, both codes, both decoders. `max_shots = 10,000,000`, `max_errors = 1,000`.
+  - 160 tasks, 1,132,684,938 shots, 66,624 logical errors, 133 s on 16 workers.
+  - Points with 0 errors are left off the plot: they are upper bounds, not values.
+- **Per-round rate:** ε = ½ (1 − (1 − 2P_L)^(1/r)), via `sinter.shot_error_rate_to_piece_error_rate` in the figure and `per_round_error_rate` in the threshold script (the two agree; see `tests/test_analysis.py`).
+- **Threshold method** (full text in `results/surface_threshold_meta.json`). The plan's grid has only one point between 6e-3 and 1e-2, where the curves cross, so the threshold script **adds a dense grid**: 11 log-spaced p from 0.006 to 0.016, chosen after the main sweep showed d = 7 and 9 meeting near 0.01. `max_shots = 2,000,000`, `max_errors = 20,000`.
+  - For each neighbouring pair of distances, the crossing is the first sign change of ln(ε_large / ε_small), interpolated linearly in ln p.
+  - The 95% interval comes from a parametric bootstrap: 1000 resamples, each count redrawn from Binomial(shots, errors/shots), seed 20261231.
+  - The headline threshold is the d = 7/9 crossing.
+  - This is my method, not one the plan prescribes; flagged for Sai.
+- **Timing p values:** the plan doesn't name a p for timing, so I timed three, p ∈ {0.001, 0.003, 0.01}, rather than pick one. Flagged for Sai.
+- **Timing method:** shots sampled first with seeds 3,000,000 + i (not timed); decoders built (not timed); 2,000 warm-up shots; then `decode_batch` on 20,000 shots, timed 3 times. Both decoders run single-threaded on the calling thread.
+  - The machine was otherwise idle (load average below 2), except a desktop file indexer (`tracker-miner-f`) that was using about one core.
+  - An earlier run made while the load average was still decaying from the sampling runs gave numbers within a few percent; the committed numbers are from the idle rerun.
+- **Repetition code for comparison:** under the same circuit-level noise in the same sweep (not in the threshold or timing runs).
+
+### Verification
+
+- **Threshold** (`python scripts/surface_threshold.py`, 85 s; 1st–2nd column: crossing p; 3rd: 95% bootstrap interval; no bootstrap resample failed to cross):
+
+  | Decoder | 3/5 | 5/7 | **7/9 (estimate)** |
+  |---|---|---|---|
+  | PyMatching | 0.01224 | 0.01179 | **0.01097** [0.01062, 0.01123] |
+  | Union-Find | 0.01140 | 0.01112 | **0.01043** [0.01013, 0.01085] |
+
+  The crossings drift down as d grows, so these are upper-leaning estimates.
+- **Accuracy** (`python scripts/fig_surface_ler.py`). UF's logical error per round divided by PyMatching's, over the points where PyMatching made at least 100 errors:
+  - surface code: 0.950–1.205 (25 points; worst d = 9, p = 6.0e-3)
+  - repetition code: 0.859–1.099 (14 points)
+
+  Counting points with only 10–99 PyMatching errors as well widens these to 0.364–1.205 and 0.721–1.714, which is the noise of small counts. At p = 0.01, d = 9 the per-round rates were:
+
+  | Code | UF | PyMatching |
+  |---|---|---|
+  | surface | 1.83e-2 | 1.54e-2 |
+  | repetition | 6.21e-6 | 6.09e-6 |
+- **Timing** (`python scripts/decode_timing.py`, AMD Ryzen 7 7840HS, single-threaded, µs per round, mean of 3 repeats; the repeats agreed within about 2%):
+
+  | p | d | UF | PyMatching | UF / PyMatching |
+  |---|---|---|---|---|
+  | 0.001 | 3 | 0.015 | 0.014 | 1.04 |
+  | 0.001 | 5 | 0.084 | 0.060 | 1.40 |
+  | 0.001 | 7 | 0.242 | 0.141 | 1.71 |
+  | 0.001 | 9 | 0.546 | 0.266 | 2.05 |
+  | 0.003 | 3 | 0.052 | 0.039 | 1.34 |
+  | 0.003 | 5 | 0.364 | 0.198 | 1.83 |
+  | 0.003 | 7 | 1.158 | 0.498 | 2.32 |
+  | 0.003 | 9 | 2.726 | 0.923 | 2.96 |
+  | 0.01 | 3 | 0.196 | 0.137 | 1.43 |
+  | 0.01 | 5 | 1.973 | 0.912 | 2.16 |
+  | 0.01 | 7 | 7.280 | 2.629 | 2.77 |
+  | 0.01 | 9 | 18.451 | 5.349 | 3.45 |
+
+  Our UF is slower than PyMatching v2 at every point, and the gap grows with d and p. Not yet investigated. One guess is that the smallest-step growth runs one round per growth event, rescanning every active frontier each time. Checking this (counting growth rounds per shot) would be a separate piece of work for Sai to decide on.
+- **Graph checks:** surface-code DEMs for d = 3–9 at p = 1e-4 and 1e-2 convert with no errors, with the same edge count as PyMatching's graph (78, 502, 1558, 3534). At d = 3 and 5, only the half of the graph holding the round-1 (Z-type) detectors has edges that flip L0.
+- **Qubit counts**, from the circuits: surface 17/49/97/161 (2d² − 1), repetition 5/9/13/17 (2d − 1).
+- `pytest`: 52 passed (9 new: adapter, packing round trip, sinter end to end, per-round rate, crossing interpolation).
+- `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test` (19 passed), `maturin develop`, `ruff check .`: passed.
