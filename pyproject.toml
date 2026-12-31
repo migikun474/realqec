@@ -18,6 +18,8 @@ dev = ["maturin>=1.7,<2", "pytest", "ruff", "matplotlib>=3.11"]
 manifest-path = "crates/uf_py/Cargo.toml"
 python-source = "python"
 module-name = "realqec._core"
+# Build the extension optimised even for `maturin develop`; debug builds decode ~8x slower.
+profile = "release"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
