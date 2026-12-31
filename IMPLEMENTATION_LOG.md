@@ -672,3 +672,4 @@ Sai asked to "finish" the open items. Asked together (2027-01-01), Sai chose:
 
 - `pytest`: 94 passed (23 new: 13 SI1000, 5 biased, 3 threading, 2 analysis).
 - `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test` (19 passed), `maturin develop`, `ruff check .`, `ruff format --check .`: passed.
+- CI: both jobs passed on the push of these follow-ups (run 53042096433), on Python 3.11.
