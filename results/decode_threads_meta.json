@@ -1,0 +1,30 @@
+{
+  "script": "scripts/decode_threads.py",
+  "command": "python scripts/decode_threads.py",
+  "created_utc": "2026-12-31T21:28:50+00:00",
+  "cpu_model": "AMD Ryzen 7 7840HS w/ Radeon 780M Graphics",
+  "logical_cpus": 16,
+  "code": "stim surface_code:rotated_memory_z, uniform circuit-level noise",
+  "distance": 9,
+  "p_values": [
+    0.001,
+    0.01
+  ],
+  "threads": [
+    1,
+    2,
+    4,
+    8,
+    16
+  ],
+  "shots": 100000,
+  "repeats": 3,
+  "seeds": "4000000 + index of p",
+  "check": "predictions identical to threads=1 for every run",
+  "python": "3.14.4",
+  "packages": {
+    "realqec": "0.1.0",
+    "stim": "1.16.0",
+    "numpy": "2.6.0"
+  }
+}
