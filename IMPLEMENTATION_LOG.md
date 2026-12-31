@@ -385,3 +385,4 @@ None. The download script uses only the standard library.
 
   No dataset is downloaded in CI.
 - `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test` (19 passed), `maturin develop`, `ruff check .`: passed.
+- CI: both jobs passed after the scipy fix (run 52997232928), on Python 3.11.
