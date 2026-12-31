@@ -113,3 +113,4 @@ CI: both jobs passed on the first push to `main` (run 52985487585). That run war
 - `python scripts/fig_rep_threshold.py`: 120 tasks, 30,271,086 shots, 113,191 logical errors, about 6 s on an AMD Ryzen 7 7840HS (16 threads).
 - Crossings read off the figure by eye (not fitted; Phase 3 sets the method): phenomenological about 0.12–0.16, circuit level about 0.05–0.06. Code-capacity curves only meet near 0.4–0.5, where every distance fails about half the time.
 - `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test`, `maturin develop`, `ruff check .`: passed.
+- CI: both jobs passed on the push of this phase (run 52988281987), on Python 3.11.
