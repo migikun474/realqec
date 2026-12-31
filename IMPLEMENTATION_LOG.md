@@ -9,7 +9,7 @@ The source of truth for what is done. One entry per phase.
 | 2. Union-Find decoder in Rust | Complete (2026-12-31) |
 | 3. Surface code benchmarks | Complete except SI1000 (deferred until ftqasm Phase 5) |
 | 4. Real data: loading and baseline | Complete (2026-12-31) |
-| 5. Learned edge weights and held-out comparison | Built and run; waiting for Sai to review the numbers |
+| 5. Learned edge weights and held-out comparison | Complete except the SI1000 row (2026-12-31) |
 | 6. Research note and polish | Not started |
 
 ## Phase 0: Scaffold — Complete (2026-12-31)
@@ -387,7 +387,7 @@ None. The download script uses only the standard library.
 - `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test` (19 passed), `maturin develop`, `ruff check .`: passed.
 - CI: both jobs passed after the scipy fix (run 52997232928), on Python 3.11.
 
-## Phase 5: Learned edge weights and held-out comparison — Waiting for Sai's review (2026-12-31)
+## Phase 5: Learned edge weights and held-out comparison — Complete except the SI1000 row (2026-12-31)
 
 Step 1 is done. Work has stopped where the plan says to: Sai's OK on the contribution paragraph is needed before anything else is built. The fit of ε over all round counts stays as in Phase 4, as Sai chose when starting this phase.
 
@@ -485,7 +485,7 @@ None.
 - **Edge weights** (`surface_code_bZ_d5_r25_center_5_5`, from the even shots only, 2,742 edges): our estimates match Google's pij in the median (ratio 0.999), but scatter much more. The correlation of log10 p is 0.72 against Google's, against 0.95 between Google's and the noise model. That spread is what limits our weights at d = 5.
 - `pytest`: 71 passed (7 new): the (S11) spot check, recovering known probabilities from simulated shots, the three clipping cases, and two `graph_to_dem` round trips.
 
-### Waiting on
+### Review
 
-Sai's review of the numbers above. The plan's "done when" condition for this phase.
+Sai reviewed and approved the numbers above on 2026-12-31. Row 3 (SI1000) stays open until `ftqasm` Phase 5.
 - CI: both jobs passed on the push of this phase (run 52999882640), on Python 3.11.
