@@ -1,0 +1,62 @@
+{
+  "script": "scripts/surface_si1000.py",
+  "command": "python scripts/surface_si1000.py",
+  "created_utc": "2026-12-31T21:21:17+00:00",
+  "method": "Phase 3 (SI1000 part): surface-code benchmarks under SI1000 noise, UF vs PyMatching.\n\nSI1000 comes from `realqec.si1000` (Gidney, Newman, Fowler and Broughton, Quantum 5, 605\n(2021), Table 2), added to Stim's noiseless rotated surface-code Z memory. CX is converted to\nH\u00b7CZ\u00b7H. d in {3, 5, 7, 9}, rounds = d.\n\n1. Main sweep: 10 log-spaced p from 1e-4 to 1e-2 (the plan's grid), max_shots 1e7,\n   max_errors 1000.\n2. Threshold: a dense grid (P_ZOOM) chosen after a range-finding run, max_errors 20,000. Each\n   neighbouring pair's crossing is interpolated in ln p, with a 1000-resample bootstrap, as in\n   scripts/surface_threshold.py. The d = 7/9 crossing is the estimate.",
+  "noise": "SI1000 (realqec.si1000): CZ(p), AnyClifford1(p/10), InitZ(2p), MZ(5p), Idle(p/10), ResonatorIdle(2p); Gidney, Newman, Fowler, Broughton, Quantum 5, 605 (2021)",
+  "distances": [
+    3,
+    5,
+    7,
+    9
+  ],
+  "rounds": "equal to distance",
+  "p_main": [
+    0.0001,
+    0.0001668100537200059,
+    0.0002782559402207126,
+    0.00046415888336127773,
+    0.000774263682681127,
+    0.001291549665014884,
+    0.002154434690031882,
+    0.003593813663804626,
+    0.005994842503189409,
+    0.01
+  ],
+  "p_zoom": [
+    0.004,
+    0.00438383290554087,
+    0.004804497735925726,
+    0.005265528817336951,
+    0.005770799623628855,
+    0.00632455532033676,
+    0.0069314484315514645,
+    0.00759657792932374,
+    0.008325532074018732,
+    0.009124435365554809,
+    0.01
+  ],
+  "main_limits": {
+    "max_shots": 10000000,
+    "max_errors": 1000
+  },
+  "zoom_limits": {
+    "max_shots": 2000000,
+    "max_errors": 20000
+  },
+  "workers": 16,
+  "sampling_seed": null,
+  "sampling_seed_note": "sinter.collect takes no seed; reruns agree statistically.",
+  "bootstrap": {
+    "resamples": 1000,
+    "seed": 20270101
+  },
+  "python": "3.14.4",
+  "packages": {
+    "realqec": "0.1.0",
+    "stim": "1.16.0",
+    "sinter": "1.16.0",
+    "pymatching": "2.4.0",
+    "numpy": "2.6.0"
+  }
+}
