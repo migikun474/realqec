@@ -68,3 +68,7 @@ ruff check .
 | `docs/` | `report.md` (research note), `dataset_notes.md`, `learning_notes.md` |
 
 [`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md) is the plan; [`IMPLEMENTATION_LOG.md`](IMPLEMENTATION_LOG.md) records what was done and how it was checked.
+
+## Licence
+
+MIT; see [`LICENSE`](LICENSE). The Google dataset used in Phases 4 and 5 is CC-BY-4.0 and is downloaded, not redistributed.

@@ -4,6 +4,7 @@ description = "Python bindings for the realqec Union-Find decoder"
 version.workspace = true
 edition.workspace = true
 authors.workspace = true
+license.workspace = true
 
 [lib]
 name = "_core"

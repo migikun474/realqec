@@ -6,3 +6,4 @@ members = ["crates/uf_decoder", "crates/uf_py"]
 version = "0.1.0"
 edition = "2024"
 authors = ["Amirishetty Sai Vignesh"]
+license = "MIT"

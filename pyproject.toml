@@ -8,6 +8,8 @@ description = "Union-Find QEC decoder in Rust, benchmarked on simulated noise an
 readme = "README.md"
 requires-python = ">=3.11"
 authors = [{ name = "Amirishetty Sai Vignesh" }]
+license = "MIT"
+license-files = ["LICENSE"]
 dynamic = ["version"]
 dependencies = ["numpy>=2", "scipy>=1.11", "stim>=1.16", "sinter>=1.16", "pymatching>=2.4"]
 
