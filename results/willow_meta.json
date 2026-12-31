@@ -1,0 +1,35 @@
+{
+  "script": "scripts/willow_heldout.py",
+  "command": "python scripts/willow_heldout.py",
+  "created_utc": "2026-12-31T23:29:15+00:00",
+  "method": "Stretch phase S1: Union-Find and PyMatching on Google's Willow data, with learned weights.\n\nData: the 105-qubit d = 3/5/7 XZZX surface-code archive of Zenodo 13273331 (see\ndocs/willow_notes.md). 14 patches x 2 bases x 15 round counts (1-250), 50,000 shots each.\n\nRows decoded here, on the device's own shots:\n\n    pm_si1000      PyMatching, Google's SI1000 prior (DEM of circuit_noisy_si1000.stim), all shots\n    uf_si1000      Union-Find, the same prior\n    pm_learned     PyMatching, our p_ij weights on the SI1000 graph, held out\n    uf_learned     Union-Find, our p_ij weights, held out\n    pm_rl_prior    PyMatching with Google's RL-optimised prior (the\n                   correlated_matching_decoder_with_rl_optimized_prior pathway's DEM). Google\n                   optimised it on 13-cycle calibration data, which may include this archive's\n                   r13 shots, so this row is NOT guaranteed held out at r = 13.\n\nRows read from the dataset (Google's decoders): every decoding pathway's provided predictions.\n\nHeld-out rule for our weights: each experiment's shots are split at random into halves A and B\n(seed [SPLIT_SEED, experiment index]). Weights learned on A decode B and vice versa, and the\nerrors are added.\n\neps is fitted per (patch, basis) series over the 15 round counts, by maximum likelihood of\nP_L(r) = 1/2 (1 - (1 - 2 eps)^r), with a 1000-resample bootstrap (as in Phase 4). Lambda, the\nerror-suppression factor, is the mean eps over the d = 3 patches divided by the mean over the\nd = 5 patches (Lambda_3/5), and likewise for d = 5 over d = 7 (Lambda_5/7).",
+  "dataset": "Zenodo 13273331, google_105Q_surface_code_d3_d5_d7.zip (MD5 21fa6ad35b395d838ebcdbc92e364a12)",
+  "experiments": 420,
+  "decoders_with_full_coverage": [
+    "uf_si1000",
+    "pm_si1000",
+    "pm_rl_prior",
+    "uf_learned",
+    "pm_learned",
+    "correlated_matching_decoder_with_si1000_prior",
+    "correlated_matching_decoder_with_rl_optimized_prior",
+    "harmony_decoder_with_si1000_prior",
+    "harmony_decoder_with_rl_optimized_prior"
+  ],
+  "split_seed": "numpy default_rng([13273331, experiment index])",
+  "clipped_edge_estimates": 3194,
+  "edge_estimates": 6622328,
+  "bootstrap": {
+    "resamples": 1000,
+    "seed": 20270103
+  },
+  "workers": 8,
+  "python": "3.14.4",
+  "packages": {
+    "realqec": "0.1.0",
+    "stim": "1.16.0",
+    "pymatching": "2.4.0",
+    "numpy": "2.6.0",
+    "scipy": "1.18.1"
+  }
+}
