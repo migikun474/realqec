@@ -1,0 +1,63 @@
+{
+  "script": "scripts/fig_rep_threshold.py",
+  "command": "python scripts/fig_rep_threshold.py",
+  "created_utc": "2026-12-31T15:10:40+00:00",
+  "decoder": "pymatching (sinter built-in)",
+  "distances": [
+    3,
+    5,
+    7,
+    9
+  ],
+  "rounds": "equal to distance",
+  "p_values": {
+    "code_capacity": [
+      0.02,
+      0.029688831967224837,
+      0.044071337178905566,
+      0.06542132620377182,
+      0.09711413803683919,
+      0.14416026629087986,
+      0.21399749611301597,
+      0.31766678517530905,
+      0.471557790331913,
+      0.7
+    ],
+    "phenomenological": [
+      0.02,
+      0.027021335032035416,
+      0.03650762734567522,
+      0.04932424148660941,
+      0.06664034272053466,
+      0.09003555136506147,
+      0.12164403991146801,
+      0.16434921785490325,
+      0.22204676389551586,
+      0.3
+    ],
+    "circuit_level": [
+      0.01,
+      0.013510667516017707,
+      0.018253813672837616,
+      0.0246621207433047,
+      0.033320171360267346,
+      0.04501777568253076,
+      0.06082201995573401,
+      0.08217460892745167,
+      0.11102338194775797,
+      0.15
+    ]
+  },
+  "max_shots": 1000000,
+  "max_errors": 1000,
+  "num_workers": 16,
+  "seed": null,
+  "seed_note": "sinter.collect takes no seed; each worker draws fresh entropy, so reruns agree statistically but not shot for shot.",
+  "python": "3.14.4",
+  "packages": {
+    "stim": "1.16.0",
+    "sinter": "1.16.0",
+    "pymatching": "2.4.0",
+    "numpy": "2.6.0"
+  }
+}
