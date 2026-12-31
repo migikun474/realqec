@@ -9,7 +9,7 @@ The source of truth for what is done. One entry per phase.
 | 2. Union-Find decoder in Rust | Complete (2026-12-31) |
 | 3. Surface code benchmarks | Complete except SI1000 (deferred until ftqasm Phase 5) |
 | 4. Real data: loading and baseline | Complete (2026-12-31) |
-| 5. Learned edge weights and held-out comparison | Not started |
+| 5. Learned edge weights and held-out comparison | In progress: stopped for Sai's OK on the contribution |
 | 6. Research note and polish | Not started |
 
 ## Phase 0: Scaffold — Complete (2026-12-31)
@@ -386,3 +386,23 @@ None. The download script uses only the standard library.
   No dataset is downloaded in CI.
 - `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test` (19 passed), `maturin develop`, `ruff check .`: passed.
 - CI: both jobs passed after the scipy fix (run 52997232928), on Python 3.11.
+
+## Phase 5: Learned edge weights and held-out comparison — In progress (2026-12-31)
+
+Step 1 is done. Work has stopped where the plan says to: Sai's OK on the contribution paragraph is needed before anything else is built. The fit of ε over all round counts stays as in Phase 4, as Sai chose when starting this phase.
+
+### Done so far
+
+- Read arXiv 2609.04557: Manor, Erhili and Jebbouri, "A Sim-to-Real Study of Surface-Code Decoder Benchmarking", v1, 3 September 2026, quant-ph.
+  - Title, authors, date and category were checked against the abstract page.
+  - The full v1 HTML text was read on 2026-12-31; the linked code repository was not read.
+  - It uses only Willow data, leaves out Union-Find, and decodes Willow shots only with SI1000 weights. Its data-calibrated noise models are scored on synthetic samples.
+- `docs/report.md` (new):
+  - a summary of what that paper did and did not do;
+  - a note that the 2023 dataset already ships Google's held-out pij DEMs, used only with Google's own decoders;
+  - our contribution in one paragraph, scoped to "the two closest prior works we have read";
+  - three open questions: whether the contribution is accepted, the SI1000 row, and the Google-pij comparison row.
+
+### Not started
+
+Step 2 (checking the p_ij formulas against the supplementary information of the 2021 repetition-code paper) and everything after it.
