@@ -39,6 +39,9 @@ const NO_EDGE: usize = usize::MAX;
 const NO_NODE: usize = usize::MAX;
 
 /// A weighted Union-Find decoder over a fixed matching graph.
+///
+/// Cloning gives an independent decoder for the same graph, e.g. one per thread.
+#[derive(Clone)]
 pub struct Decoder {
     num_detectors: usize,
     edges: Vec<Edge>,

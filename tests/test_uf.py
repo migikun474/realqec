@@ -4,7 +4,7 @@ import stim
 
 from realqec import UFDecoder
 from realqec.analysis import count_logical_errors, packed_to_masks
-from realqec.sim import NOISE_MODELS, repetition_memory_circuit
+from realqec.sim import NOISE_MODELS, repetition_memory_circuit, surface_memory_circuit
 
 
 def chain_decoder() -> UFDecoder:
@@ -86,3 +86,19 @@ def test_uf_is_within_factor_3_of_pymatching_at_p_001(noise: str, distance: int)
         repetition_memory_circuit(distance, 0.01, noise), shots=100_000, seed=distance
     )
     assert counts.uf_errors <= 3 * max(counts.mwpm_errors, MIN_MWPM_ERRORS), counts
+
+
+@pytest.mark.parametrize("threads", [0, 2, 4])
+def test_threaded_decode_batch_matches_single_thread(threads: int) -> None:
+    circuit = surface_memory_circuit(5, 0.008)
+    decoder = UFDecoder.from_dem(circuit.detector_error_model(decompose_errors=True))
+    packed = circuit.compile_detector_sampler(seed=9).sample(3000, bit_packed=True)
+    assert (
+        decoder.decode_batch(packed, threads=threads).tolist()
+        == decoder.decode_batch(packed).tolist()
+    )
+
+
+def test_negative_thread_count_is_rejected() -> None:
+    with pytest.raises(OverflowError):
+        chain_decoder().decode_batch(np.zeros((1, 1), dtype=np.uint8), threads=-1)

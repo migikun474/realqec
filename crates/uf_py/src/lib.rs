@@ -5,6 +5,7 @@
 use numpy::{IntoPyArray, PyArray1, PyReadonlyArray1, PyReadonlyArray2};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
+use rayon::prelude::*;
 use uf_decoder::{Decoder, Edge, weight_from_probability};
 
 /// Union-Find decoder over a matching graph.
@@ -104,10 +105,16 @@ impl UFDecoder {
     /// Decode many bit-packed shots, shape `(shots, ceil(num_detectors / 8))`, in Stim's
     /// little-endian `b8` layout. Returns one `uint64` observable mask per shot. The GIL is
     /// released while decoding.
+    ///
+    /// `threads` sets how many threads decode: 1 (the default) decodes on the calling thread,
+    /// 0 uses one per CPU, and n > 1 uses n. Each thread works on its own copy of the decoder,
+    /// so the results do not depend on the thread count.
+    #[pyo3(signature = (packed, threads = 1))]
     fn decode_batch<'py>(
         &mut self,
         py: Python<'py>,
         packed: PyReadonlyArray2<'py, u8>,
+        threads: usize,
     ) -> PyResult<Bound<'py, PyArray1<u64>>> {
         let num_detectors = self.decoder.num_detectors();
         let row_bytes = num_detectors.div_ceil(8);
@@ -125,15 +132,39 @@ impl UFDecoder {
             return Ok(vec![0u64; shots].into_pyarray(py));
         }
 
-        let decoder = &mut self.decoder;
-        let defects = &mut self.defects;
+        if threads == 1 {
+            let decoder = &mut self.decoder;
+            let defects = &mut self.defects;
+            let predictions = py.detach(|| {
+                data.chunks_exact(row_bytes)
+                    .map(|row| {
+                        unpack_defects(row, num_detectors, defects);
+                        decoder.decode(defects)
+                    })
+                    .collect::<Vec<u64>>()
+            });
+            return Ok(predictions.into_pyarray(py));
+        }
+
+        let pool = rayon::ThreadPoolBuilder::new()
+            .num_threads(threads)
+            .build()
+            .map_err(|e| {
+                PyValueError::new_err(format!("could not start {threads} threads: {e}"))
+            })?;
+        let template = &self.decoder;
         let predictions = py.detach(|| {
-            data.chunks_exact(row_bytes)
-                .map(|row| {
-                    unpack_defects(row, num_detectors, defects);
-                    decoder.decode(defects)
-                })
-                .collect::<Vec<u64>>()
+            pool.install(|| {
+                data.par_chunks_exact(row_bytes)
+                    .map_init(
+                        || (template.clone(), Vec::new()),
+                        |(decoder, defects), row| {
+                            unpack_defects(row, num_detectors, defects);
+                            decoder.decode(defects)
+                        },
+                    )
+                    .collect::<Vec<u64>>()
+            })
         });
         Ok(predictions.into_pyarray(py))
     }
