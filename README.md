@@ -10,6 +10,8 @@ A weighted Union-Find decoder for quantum error correction, written in Rust with
 
 We decode Google's 2023 surface-code hardware shots with an open-source Union-Find decoder whose edge weights are learned from the device's own syndrome statistics and tested on held-out shots, which neither of the two closest prior works we found does: arXiv 2609.04557 leaves Union-Find out, and Google's dataset pairs its learned weights only with other decoders. Learned weights matter more than the choice between Union-Find and exact matching, but our plain p_ij estimate beats the dataset's noise-model weights only at d = 3, and Google's own learned weights stay the best.
 
+On Google's newer Willow data (d = 3–7, 21 million shots), the same held-out learned weights beat Google's SI1000 prior in 27 of 28 series and match its RL-optimised prior.
+
 The full write-up, with limitations, is [`docs/report.md`](docs/report.md).
 
 ## Quick start

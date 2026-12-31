@@ -11,7 +11,7 @@ The source of truth for what is done. One entry per phase.
 | 4. Real data: loading and baseline | Complete (2026-12-31) |
 | 5. Learned edge weights and held-out comparison | Complete (SI1000 row added 2027-01-01) |
 | 6. Research note and polish | Complete (2027-01-01) |
-| S1. Willow data | Blocked: the smallest archive is 5.7 GB, which needs Sai's OK (over 1 GB) |
+| S1. Willow data | Complete (2027-01-01; smallest archive only) |
 | S2. XZZX vs CSS under biased noise | Complete (2027-01-01) |
 | S3. Multi-threaded decode_batch | Complete (2027-01-01) |
 
@@ -654,7 +654,7 @@ Sai asked to "finish" the open items. Asked together (2027-01-01), Sai chose:
   - Earlier runs with 2,000 errors per point and a grid ending at 0.45 could not resolve these crossings, which is why the limits were raised.
   - Outputs: `results/biased_xzzx*.{csv,json}`, `figures/biased_xzzx.png`.
 
-### S1: Willow data — blocked on a decision
+### S1: Willow data (first look, before the download was approved)
 
 - Zenodo 13273331, "Data for 'Quantum error correction below the surface code threshold'", Google Quantum AI, CC-BY-4.0, 2024-08-26, version 1.0.0. Read from <https://zenodo.org/api/records/13273331>.
 - Four archives, 112.5 GB in total:
@@ -673,3 +673,70 @@ Sai asked to "finish" the open items. Asked together (2027-01-01), Sai chose:
 - `pytest`: 94 passed (23 new: 13 SI1000, 5 biased, 3 threading, 2 analysis).
 - `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test` (19 passed), `maturin develop`, `ruff check .`, `ruff format --check .`: passed.
 - CI: both jobs passed on the push of these follow-ups (run 53042096433), on Python 3.11.
+
+## S1: Willow data — Complete (2027-01-01)
+
+Sai OK'd downloading the 5.7 GB archive ("Willow the data vro").
+
+### What was built
+
+- **`scripts/download_willow.py`.** It fetches only the smallest archive, `google_105Q_surface_code_d3_d5_d7.zip` (5,716,907,033 bytes), and checks its MD5 (`21fa6ad35b395d838ebcdbc92e364a12`, from the Zenodo record). It unpacks it safely into `data/` (git-ignored).
+  - Run: 1,513 s, MD5 matched, 9,959 entries, 12 GB unpacked.
+  - The machine was kept awake for the long jobs (app keep-awake).
+- **`docs/willow_notes.md`,** written from the archive's own README (read in full) and read-only checks:
+  - 420 folders: 14 patches (9 × d = 3, 4 × d = 5, 1 × d = 7) × X/Z × 15 round counts (1–250), 50,000 shots each.
+  - Every b8 file has the size its circuit implies.
+  - m2d reproduces the stored detection events and observables in 56 of 56 folders checked.
+  - The code is the **XZZX** surface code.
+  - There is **no plain-PyMatching pathway** to reproduce; Google ships correlated matching, Harmony and Libra.
+  - The README independently confirms the 2023 paper's citation (Nature 614, 676–681 (2023)).
+- **Google's SI1000 file compared with `realqec.si1000`,** on the same circuit:
+  - They agree on CZ, measurement and reset counts.
+  - They differ on ResonatorIdle (293 vs our 480 qubit-steps) and Idle, and Google's file adds a p-depolarization after each measurement, which isn't in Table 2.
+  - Google's expected detection fraction is 0.0277 against our 0.0315.
+  - Our implementation is kept as the paper's literal reading; for Willow, Google's own file is the SI1000 prior.
+- **`datasets.py`:** `parse_willow_path`, `list_willow_experiments`, and `load_willow_experiment(path, with_dems=True)`, returning the same `Experiment` type with metadata checks. All 420 real folders load (11.4 s without DEMs). Four new tests use a synthetic folder tree.
+- **`pij.py`: per-edge statistics.**
+  - The dense detector × detector matrix (12,000² at d = 7, r = 250) is replaced by per-detector packed bitsets with AND + popcount (`np.bitwise_count`), done in chunks.
+  - A test checks it equals the dense computation exactly.
+  - Rerunning `scripts/google_heldout.py` afterwards reproduced every 2023 CSV and figure **byte for byte** (143 s).
+- **`scripts/willow_heldout.py`** (`--plot-only` redraws from the CSV). Rows:
+  - PyMatching and UF with Google's SI1000 prior;
+  - PyMatching and UF with our p_ij weights, held out on random halves;
+  - PyMatching with Google's RL-optimised prior;
+  - every provided pathway.
+
+  ε is fitted per (patch, basis) over the 15 round counts; Λ_3/5 and Λ_5/7 are the ratios of mean ε.
+- **`reproduce_all.sh`:** Willow runs only with `WILLOW=1`.
+
+### Key decisions
+
+- **Learned-weight graph:** the edges of Google's SI1000 DEM; only the probabilities change.
+- **RL prior caveat:** Google optimised it on "13-cycle calibration data", which may include this archive's r13 shots. So the PyMatching + RL prior row is **not guaranteed held out**. Our p_ij rows always are.
+- **Libra:** its predictions exist in 364 of 420 folders, so it is left out of the ε fits, which need full series.
+- **Workers:** 8 rather than 16, because of the laptop's 14 GB of memory.
+
+### Verification
+
+- `python scripts/willow_heldout.py`: 4,542 s, 8 workers, 420 experiments, 21,000,000 shots.
+- **Clipping:** 3,194 of 6,622,328 edge estimates (0.05%) were clipped.
+- **Mean ε per distance, and Λ** (`results/willow_lambda.csv`):
+
+  | Decoder, prior | ε d = 3 | ε d = 5 | ε d = 7 | Λ 3/5 | Λ 5/7 |
+  |---|---|---|---|---|---|
+  | UF, SI1000 | 0.01027 | 0.00700 | 0.00459 | 1.47 | 1.53 |
+  | MWPM, SI1000 | 0.01025 | 0.00674 | 0.00424 | 1.52 | 1.59 |
+  | MWPM, Google RL prior* | 0.00975 | 0.00644 | 0.00412 | 1.51 | 1.56 |
+  | UF, our p_ij | 0.00997 | 0.00671 | 0.00447 | 1.49 | 1.50 |
+  | MWPM, our p_ij | 0.00971 | 0.00635 | 0.00405 | 1.53 | 1.57 |
+  | Google correlated matching, SI1000 | 0.00834 | 0.00439 | 0.00227 | 1.90 | 1.94 |
+  | Google correlated matching, RL | 0.00759 | 0.00403 | 0.00208 | 1.89 | 1.93 |
+  | Google Harmony, SI1000 | 0.00779 | 0.00403 | 0.00210 | 1.93 | 1.92 |
+  | Google Harmony, RL | 0.00732 | 0.00381 | 0.00200 | 1.92 | 1.90 |
+
+- **Per series (28):**
+  - our p_ij beats the SI1000 prior in 27 of 28 for MWPM and 25 of 28 for UF;
+  - MWPM with our p_ij beats MWPM with Google's RL prior in 19 of 28;
+  - UF with our p_ij beats MWPM with the SI1000 prior in 19 of 28;
+  - MWPM with the SI1000 prior never beats Google's correlated matching with the same prior (0 of 28).
+- `pytest`: 99 passed. `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test` (19), `ruff check .`, `ruff format --check .`: passed.

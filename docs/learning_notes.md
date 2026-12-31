@@ -337,3 +337,17 @@ The XZZX version spreads the dominant error over both check types.
 ### Threads
 
 Each thread gets its own copy of the decoder and a share of the shots. The shots are independent, so the answers can't change, only how fast they arrive. On this 8-core laptop, 8 threads are about 7.5× faster than one. 16 threads give only about 9×, because two hardware threads share each core.
+
+## §8 Willow: the same questions on Google's newest chip
+
+**What this phase does.** It repeats the real-data analysis on part of Google's Willow release:
+- the 105-qubit d = 3, 5 and 7 XZZX surface-code experiments;
+- runs of up to 250 rounds, 21 million shots in all.
+
+It decodes them with PyMatching and our Union-Find, using Google's SI1000 weights, Google's RL-optimised weights, and our own learned weights (held out). It compares the results with Google's far more elaborate decoders.
+
+**The one idea to explain in an interview.** Λ (lambda) is how much the logical error per round shrinks each time the distance grows by 2. Λ > 1 means bigger codes help, which is "below threshold". On Willow, plain matching gets Λ ≈ 1.5 whatever the weights. Google's correlated decoders get about 1.9. Better weights moved ε by about 5%; correlated decoding moves it by about 45% at d = 7. A Y error flips an X-type check and a Z-type check together, and only a decoder that links the two halves of the graph can use that.
+
+**Tiny worked example.** With MWPM and our learned weights, ε = 0.00971 at d = 3 and 0.00635 at d = 5. So Λ_3/5 = 0.00971 / 0.00635 = 1.53. At that rate, every extra 2 in distance divides the error per round by about 1.5. Google's correlated matching gets 0.00759 / 0.00403 = 1.89: it divides by almost 2 for the same qubits.
+
+**Why learned weights did better here than on the 2023 data.** Same estimator, same 25,000 shots per half. But Willow's experiments are much longer (up to 250 rounds), so each edge type is seen many more times, and Willow's rarer errors keep the estimator in its accurate small-p regime. Only 0.05% of estimates were clipped, against 0.6% on the 2023 data. Even so, that's a plausible reason, not a tested one.

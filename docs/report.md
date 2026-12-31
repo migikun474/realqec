@@ -164,7 +164,26 @@ Threshold of the combined failure, d = 7/9 crossing:
 
 The CSS code gets *worse* as noise becomes more biased. It approaches its pure-dephasing threshold of about 10%, because only one of its two check types sees Z errors. XZZX gets much *better*, because every check sees Z errors and, under strong bias, they line up along diagonals that behave like long repetition codes. At η = 100 its threshold reaches the top of the measurable range: edge probabilities must stay below 0.5, so it is only bounded below. UF tracks MWPM closely here too. Intervals are in the CSV. *Source: `scripts/biased_xzzx.py`; `results/biased_xzzx_thresholds.csv`; `figures/biased_xzzx.png`.*
 
-**S1: Willow data** (Zenodo 13273331) is not done. The smallest archive is 5.7 GB, over the project's 1 GB limit for downloading without asking.
+**S1: Willow data.** Data: the 105-qubit d = 3/5/7 archive of Zenodo 13273331 (Google Quantum AI, data for "Quantum error correction below the surface code threshold"; CC-BY-4.0). It covers the XZZX surface code: 14 patches, 2 bases and 15 round counts up to 250, with 21 million shots in all; see `docs/willow_notes.md`. All decoding is on the device's real shots, and our learned weights are held out as in Phase 5.
+
+| Decoder, prior | ε d = 3 | ε d = 5 | ε d = 7 | Λ 3/5 | Λ 5/7 |
+|---|---|---|---|---|---|
+| UF, SI1000 | 0.01027 | 0.00700 | 0.00459 | 1.47 | 1.53 |
+| MWPM, SI1000 | 0.01025 | 0.00674 | 0.00424 | 1.52 | 1.59 |
+| MWPM, Google RL prior* | 0.00975 | 0.00644 | 0.00412 | 1.51 | 1.56 |
+| UF, our p_ij | 0.00997 | 0.00671 | 0.00447 | 1.49 | 1.50 |
+| MWPM, our p_ij | 0.00971 | 0.00635 | 0.00405 | 1.53 | 1.57 |
+| Google correlated matching, RL | 0.00759 | 0.00403 | 0.00208 | 1.89 | 1.93 |
+| Google Harmony, RL | 0.00732 | 0.00381 | 0.00200 | 1.92 | 1.90 |
+
+\*Google optimised this prior on 13-cycle calibration data, which may include the r = 13 shots, so it is not guaranteed held out.
+
+On Willow, our learned weights do better than on the 2023 data:
+- They beat Google's SI1000 prior in 27 of 28 series with MWPM and 25 of 28 with UF.
+- With MWPM they match Google's RL-optimised prior on average, beating it in 19 of 28 series.
+- UF with our weights beats MWPM with SI1000 weights in 19 of 28 series.
+
+Every plain-matching decoder stays at Λ ≈ 1.5, while Google's correlated decoders reach Λ ≈ 1.9. On this chip, decoding correlated X/Z errors is worth far more than better edge weights. *Source: `scripts/willow_heldout.py`; `results/willow_eps.csv`, `results/willow_lambda.csv`; `figures/willow_eps.png`.*
 
 ## Relation to prior work: arXiv 2609.04557
 
@@ -232,7 +251,7 @@ On Google's 2023 surface-code data (130 experiments, d = 3 and 5), we decode the
 1. Profile Union-Find: count growth rounds per shot, then try uniform half-edge growth or an event queue. The goal is to make it faster than PyMatching, as the algorithm promises.
 2. Make the p_ij estimate less noisy: pool round counts of the same patch, regularise towards the noise model, and estimate per-edge uncertainty, which arXiv 2609.04557 also names as future work.
 3. Fit ε with an offset term and compare it with the paper's own fitting method, after reading the paper.
-4. Willow data (S1). The smallest archive is 5.7 GB and needs Sai's OK before downloading.
+4. Correlated decoding: Willow shows Λ ≈ 1.5 for plain matching against ≈ 1.9 for correlated matching. A correlated re-weighting step (as in Fowler, arXiv:1310.0863) on top of UF is the biggest available gain.
 
 ## Reproducing
 
