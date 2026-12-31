@@ -28,10 +28,13 @@ Decode with the Union-Find decoder:
 ```python
 import realqec, stim
 
-circuit = stim.Circuit.generated("surface_code:rotated_memory_z", distance=5, rounds=5,
-                                 after_clifford_depolarization=0.005)
+circuit = stim.Circuit.generated(
+    "surface_code:rotated_memory_z", distance=5, rounds=5, after_clifford_depolarization=0.005
+)
 decoder = realqec.UFDecoder.from_dem(circuit.detector_error_model(decompose_errors=True))
-dets, obs = circuit.compile_detector_sampler().sample(10_000, separate_observables=True, bit_packed=True)
+dets, obs = circuit.compile_detector_sampler().sample(
+    10_000, separate_observables=True, bit_packed=True
+)
 predicted = decoder.decode_batch(dets)  # one uint64 observable mask per shot
 ```
 

@@ -285,3 +285,17 @@ Mean ε over series:
 3. **Google's pij DEMs are the best weights for both decoders.** They beat the noise model in all 10 series. Their estimate starts from the same p_ij idea, but the paper says it used a refined procedure in practice that it does not describe.
 
 ![Learned vs noise-model edge probabilities](../figures/google_edge_weights.png)
+
+## §6 Writing it up and proving it reproduces
+
+**What this phase does.** It writes the research note (`docs/report.md`) and a README. It adds `scripts/reproduce_all.sh`, which regenerates every figure and table, and checks that script by running it from a fresh clone with a new Python environment.
+
+**The one idea to explain in an interview.** "Reproducible" means different things for different kinds of numbers:
+
+- **Seeded** computations (our own sampling with fixed seeds, deterministic decoders, a seeded bootstrap) should reproduce *exactly*, byte for byte.
+- **sinter** draws fresh randomness each run, so its numbers should reproduce *statistically*: within their error bars.
+- **Timings** depend on the machine.
+
+A reproduction check has to test each kind against the right standard.
+
+**Tiny worked example.** A repeated sinter task gives a new error count. Is the change just noise? With rates p₁ = k₁/n₁ and p₂ = k₂/n₂, compute z = (p₁ − p₂) / √(p₁(1 − p₁)/n₁ + p₂(1 − p₂)/n₂). Over the 122 surface-code tasks with errors, chance alone should push |z| above 2 in about 5% of them, around 6. The clean run had 8, and none above 3. That's consistent with noise. The seeded files, meanwhile, came out byte-identical.

@@ -10,7 +10,7 @@ The source of truth for what is done. One entry per phase.
 | 3. Surface code benchmarks | Complete except SI1000 (deferred until ftqasm Phase 5) |
 | 4. Real data: loading and baseline | Complete (2026-12-31) |
 | 5. Learned edge weights and held-out comparison | Complete except the SI1000 row (2026-12-31) |
-| 6. Research note and polish | Not started |
+| 6. Research note and polish | Built; waiting for Sai to approve the report |
 
 ## Phase 0: Scaffold — Complete (2026-12-31)
 
@@ -489,3 +489,65 @@ None.
 
 Sai reviewed and approved the numbers above on 2026-12-31. Row 3 (SI1000) stays open until `ftqasm` Phase 5.
 - CI: both jobs passed on the push of this phase (run 52999882640), on Python 3.11.
+
+## Phase 6: Research note and polish — Waiting for Sai's approval of the report (2026-12-31 to 2027-01-01)
+
+Sai approved the Phase 5 numbers on 2026-12-31, so Phase 5 is marked complete, except the SI1000 row.
+
+### What was built
+
+- `docs/report.md`: the research note.
+  - Sections: question, summary, methods, results (simulation, hardware baseline, learned weights), relation to arXiv 2609.04557 (as approved in Phase 5), our contribution, limitations, next steps, reproducing.
+  - Every table names the script and results file it comes from.
+  - The Union-Find citation was checked against the paper: N. Delfosse and N. H. Nickerson, "Almost-linear time decoding algorithm for topological codes", Quantum 5, 595 (2021), arXiv:1709.06218. The note says our weighted, smallest-step growth adapts that paper's unweighted half-edge growth, as the plan specifies.
+- `README.md`: quick start (setup, a decoding example that was run and works, the reproduce command), one headline figure (`figures/google_heldout_eps.png`), a two-sentence "What's new here", checks and layout.
+- `scripts/reproduce_all.sh`: runs all eight scripts in order, and refuses to start if `realqec` isn't importable.
+- `docs/learning_notes.md` §6.
+
+### Files touched
+
+`docs/{report.md,learning_notes.md}`, `README.md`, `scripts/reproduce_all.sh`, `IMPLEMENTATION_LOG.md`.
+
+### Dependencies added
+
+None.
+
+### Clean-checkout reproduction (2027-01-01)
+
+- **Command:** `git clone` of commit 01b6f75 into the scratchpad, then a new venv, `pip install maturin`, `maturin develop --extras dev` (27 s, release profile), then `bash scripts/reproduce_all.sh`.
+- **Result:** exit 0, **4,727 s** in total. That includes downloading and checking the 315.5 MB dataset (136 s).
+- **Per script:**
+
+  | Script | Time |
+  |---|---|
+  | `fig_rep_threshold` | 6 s |
+  | `fig_rep_uf_vs_mwpm` | 80 s |
+  | `fig_surface_ler` | **4,238 s** |
+  | `surface_threshold` | 103 s |
+  | `decode_timing` | 23 s |
+  | `download_google_2023` | 136 s |
+  | `google_baseline` | 17 s |
+  | `google_heldout` | 124 s |
+- **The `fig_surface_ler` time is unexplained.** The same script took 133 s in Phase 3, with the same release build and 16 workers. Afterwards, with none of our processes running, the machine's load average was still 5–7, so other software was competing for the CPU. **The cause has not been established.** Its outputs are still correct (below). README and the script say "about 10 minutes", which matches the phase-by-phase times, not this run.
+- **Comparison with the committed results:**
+  - **Seeded, byte-identical (7 of 7):** `rep_uf_vs_mwpm.csv`, `rep_uf_vs_mwpm_p001.csv`, `google_baseline_experiments.csv`, `google_eps.csv`, `google_heldout_experiments.csv`, `google_heldout_eps.csv`, `google_edge_weights.csv`.
+  - **sinter, statistical**, using a z-score per task on error rates:
+
+    | File | Tasks | |z| > 2 | |z| > 3 | Max |z| |
+    |---|---|---|---|---|
+    | `rep_code_threshold.csv` | 120 | 3 | 0 | 2.59 |
+    | `surface_ler.csv` | 122 with errors | 8 | 0 | 2.66 |
+    | `surface_threshold_sweep.csv` | 88 | 6 | 0 | 2.99 |
+
+    Consistent with sampling noise.
+  - **Thresholds:** all 6 re-estimated crossings lie inside the committed 95% intervals. The d = 7/9 crossings came out at 0.01068 for PyMatching (committed 0.01097) and 0.01016 for UF (committed 0.01043).
+  - **Timing:** the clean-run times are 0.92–1.07× the committed ones.
+- The committed results are kept as they are: they are the ones the report's numbers come from.
+
+### Verification
+
+- `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test` (19 passed), `maturin develop`, `pytest` (71 passed), `ruff check .`: passed.
+
+### Waiting on
+
+Sai's approval of `docs/report.md`, which is the plan's "done when" condition for this phase.
