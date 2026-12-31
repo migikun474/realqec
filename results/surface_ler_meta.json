@@ -1,0 +1,47 @@
+{
+  "script": "scripts/fig_surface_ler.py",
+  "command": "python scripts/fig_surface_ler.py",
+  "created_utc": "2026-12-31T15:44:39+00:00",
+  "codes": {
+    "surface": "stim surface_code:rotated_memory_z",
+    "repetition": "stim repetition_code:memory"
+  },
+  "noise": "circuit_level: after_clifford_depolarization, before_round_data_depolarization, before_measure_flip_probability and after_reset_flip_probability all equal to p",
+  "distances": [
+    3,
+    5,
+    7,
+    9
+  ],
+  "rounds": "equal to distance",
+  "p_values": [
+    0.0001,
+    0.0001668100537200059,
+    0.0002782559402207126,
+    0.00046415888336127773,
+    0.000774263682681127,
+    0.001291549665014884,
+    0.002154434690031882,
+    0.003593813663804626,
+    0.005994842503189409,
+    0.01
+  ],
+  "decoders": {
+    "pymatching": "sinter built-in",
+    "uf": "realqec.sinter_adapter"
+  },
+  "per_round_rate": "sinter.shot_error_rate_to_piece_error_rate(errors/shots, rounds)",
+  "max_shots": 10000000,
+  "max_errors": 1000,
+  "num_workers": 16,
+  "seed": null,
+  "seed_note": "sinter.collect takes no seed; each worker draws fresh entropy, so reruns agree statistically but not shot for shot.",
+  "python": "3.14.4",
+  "packages": {
+    "realqec": "0.1.0",
+    "stim": "1.16.0",
+    "sinter": "1.16.0",
+    "pymatching": "2.4.0",
+    "numpy": "2.6.0"
+  }
+}
