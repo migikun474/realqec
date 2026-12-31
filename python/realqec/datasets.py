@@ -8,6 +8,7 @@ The loaders check what they read against `properties.yml` and the folder name, a
 `DatasetFormatError` on any mismatch instead of guessing.
 """
 
+import json
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -201,4 +202,97 @@ def load_experiment(path: Path) -> Experiment:
             for name, file in PREDICTION_FILES.items()
             if (path / file).exists()
         },
+    )
+
+
+# --- Willow (Zenodo 13273331), documented in docs/willow_notes.md -------------------------
+
+WILLOW_PATCH_PATTERN = re.compile(r"d(?P<distance>\d+)_at_q(?P<row>\d+)_(?P<col>\d+)")
+WILLOW_ROUNDS_PATTERN = re.compile(r"r(?P<rounds>\d+)")
+WILLOW_CODE = "xzzx_surface_code"
+
+
+def parse_willow_path(path: Path) -> ExperimentKey:
+    """Parse `.../dN_at_qR_C/{X,Z}/rNN` into an `ExperimentKey`."""
+    path = Path(path)
+    patch, basis, rounds = path.parts[-3:]
+    patch_match = WILLOW_PATCH_PATTERN.fullmatch(patch)
+    rounds_match = WILLOW_ROUNDS_PATTERN.fullmatch(rounds)
+    if patch_match is None or rounds_match is None or basis not in ("X", "Z"):
+        raise DatasetFormatError(f"{path} is not a dN_at_qR_C/{{X,Z}}/rNN experiment folder")
+    return ExperimentKey(
+        code=WILLOW_CODE,
+        basis=basis,
+        distance=int(patch_match["distance"]),
+        rounds=int(rounds_match["rounds"]),
+        center=(int(patch_match["row"]), int(patch_match["col"])),
+    )
+
+
+def list_willow_experiments(root: Path) -> list[Path]:
+    """Willow experiment folders under `root`, sorted by patch, basis and round count."""
+    folders = [p.parent for p in Path(root).rglob("metadata.json")]
+
+    def order(folder: Path) -> tuple:
+        key = parse_willow_path(folder)
+        return key.distance, key.center, key.basis, key.rounds
+
+    return sorted(folders, key=order)
+
+
+def _read_willow_bits(path: Path, shots: int) -> np.ndarray:
+    """A one-bit-per-shot b8 file (each shot padded to a byte) as a bool array."""
+    data = read_b8(path, shots, 1)[:, 0]
+    if (data >> 1).any():
+        raise DatasetFormatError(f"{path} has bits set in its padding")
+    return data == 1
+
+
+def load_willow_experiment(path: Path, with_dems: bool = True) -> Experiment:
+    """Load and check one Willow experiment folder.
+
+    `dems` holds each decoding pathway's prior (`with_dems=False` skips parsing them, which is
+    slow for long experiments); `predictions` holds each pathway's predictions. The noisy
+    circuit is Google's `circuit_noisy_si1000.stim`.
+    """
+    path = Path(path)
+    key = parse_willow_path(path)
+    metadata = json.loads((path / "metadata.json").read_text())
+    expected = {"basis": key.basis, "distance": key.distance, "rounds": key.rounds}
+    for name, value in expected.items():
+        if metadata.get(name) != value:
+            raise DatasetFormatError(
+                f"{path}: metadata.json has {name} = {metadata.get(name)!r}, "
+                f"but the folder names imply {value!r}"
+            )
+    shots = int(metadata["shots"])
+    circuit_ideal = stim.Circuit((path / "circuit_ideal.stim").read_text())
+    circuit_noisy = stim.Circuit((path / "circuit_noisy_si1000.stim").read_text())
+    num_detectors = circuit_ideal.num_detectors
+    if circuit_ideal.num_observables != 1:
+        raise DatasetFormatError(
+            f"{path}: expected 1 observable, found {circuit_ideal.num_observables}"
+        )
+    detection_events = read_b8(path / "detection_events.b8", shots, num_detectors)
+    padding = num_detectors % 8
+    if padding and (detection_events[:, -1] >> padding).any():
+        raise DatasetFormatError(f"{path}: detection_events.b8 has bits set in its padding")
+
+    dems, predictions = {}, {}
+    for pathway in sorted(p for p in (path / "decoding_results").iterdir() if p.is_dir()):
+        predictions[pathway.name] = _read_willow_bits(pathway / "obs_flips_predicted.b8", shots)
+        if with_dems:
+            dems[pathway.name] = stim.DetectorErrorModel((pathway / "error_model.dem").read_text())
+
+    return Experiment(
+        path=path,
+        key=key,
+        shots=shots,
+        num_detectors=num_detectors,
+        circuit_ideal=circuit_ideal,
+        circuit_noisy=circuit_noisy,
+        detection_events=detection_events,
+        obs_flips=_read_willow_bits(path / "obs_flips_actual.b8", shots),
+        dems=dems,
+        predictions=predictions,
     )

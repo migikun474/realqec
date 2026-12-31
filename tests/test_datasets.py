@@ -5,6 +5,7 @@ properties.yml, Stim circuits and DEMs, b8 detection events, 01 observable files
 repetition-code folder, it lacks the belief-matching and tensor-network prediction files.
 """
 
+import json
 from pathlib import Path
 
 import numpy as np
@@ -15,8 +16,11 @@ from realqec.datasets import (
     DatasetFormatError,
     ExperimentKey,
     list_experiments,
+    list_willow_experiments,
     load_experiment,
+    load_willow_experiment,
     parse_folder_name,
+    parse_willow_path,
     read_01,
     read_properties,
 )
@@ -174,3 +178,84 @@ def test_read_properties_rejects_nested_yaml(tmp_path: Path) -> None:
     path.write_text("shots: 5\nnested:\n  key: value\n")
     with pytest.raises(DatasetFormatError, match="flat 'key: value'"):
         read_properties(path)
+
+
+# --- Willow layout --------------------------------------------------------------------------
+
+
+def write_willow_experiment(
+    root: Path, patch: str, basis: str, rounds: int, shots: int = 40, metadata_rounds=None
+) -> dict:
+    """A fake Willow folder: patch/basis/rNN with metadata.json, b8 files and one pathway."""
+    folder = root / patch / basis / f"r{rounds:02d}"
+    pathway = folder / "decoding_results" / "pymatching_decoder_with_si1000_prior"
+    pathway.mkdir(parents=True)
+    distance = int(patch.split("_")[0][1:])
+    noisy = surface_memory_circuit(distance, 0.02, rounds=rounds)
+    ideal = noisy.without_noise()
+    detectors, observables = noisy.compile_detector_sampler(seed=5).sample(
+        shots, separate_observables=True
+    )
+    metadata = {
+        "basis": basis,
+        "rounds": rounds if metadata_rounds is None else metadata_rounds,
+        "shots": shots,
+        "distance": distance,
+        "data_qubit_coords": [],
+        "meas_qubit_coords": [],
+    }
+    (folder / "metadata.json").write_text(json.dumps(metadata))
+    (folder / "circuit_ideal.stim").write_text(str(ideal))
+    (folder / "circuit_noisy_si1000.stim").write_text(str(noisy))
+    stim.write_shot_data_file(
+        data=detectors,
+        path=str(folder / "detection_events.b8"),
+        format="b8",
+        num_detectors=ideal.num_detectors,
+    )
+    stim.write_shot_data_file(
+        data=observables,
+        path=str(folder / "obs_flips_actual.b8"),
+        format="b8",
+        num_observables=1,
+    )
+    (pathway / "error_model.dem").write_text(str(noisy.detector_error_model()))
+    stim.write_shot_data_file(
+        data=observables,
+        path=str(pathway / "obs_flips_predicted.b8"),
+        format="b8",
+        num_observables=1,
+    )
+    return {"folder": folder, "detectors": detectors, "observables": observables[:, 0]}
+
+
+def test_load_willow_experiment_returns_what_was_written(tmp_path: Path) -> None:
+    written = write_willow_experiment(tmp_path, "d3_at_q6_7", "X", 2)
+    experiment = load_willow_experiment(written["folder"])
+    assert experiment.key == ExperimentKey("xzzx_surface_code", "X", 3, 2, (6, 7))
+    assert experiment.shots == 40
+    unpacked = np.unpackbits(experiment.detection_events, axis=1, bitorder="little")
+    assert np.array_equal(unpacked[:, : experiment.num_detectors], written["detectors"])
+    assert np.array_equal(experiment.obs_flips, written["observables"])
+    assert list(experiment.predictions) == ["pymatching_decoder_with_si1000_prior"]
+    assert list(experiment.dems) == ["pymatching_decoder_with_si1000_prior"]
+    assert load_willow_experiment(written["folder"], with_dems=False).dems == {}
+
+
+def test_list_willow_experiments_sorts_rounds_numerically(tmp_path: Path) -> None:
+    for rounds in (10, 2):
+        write_willow_experiment(tmp_path, "d3_at_q6_7", "Z", rounds)
+    write_willow_experiment(tmp_path, "d3_at_q4_5", "Z", 2)
+    names = [str(p.relative_to(tmp_path)) for p in list_willow_experiments(tmp_path)]
+    assert names == ["d3_at_q4_5/Z/r02", "d3_at_q6_7/Z/r02", "d3_at_q6_7/Z/r10"]
+
+
+def test_willow_metadata_must_agree_with_folder_names(tmp_path: Path) -> None:
+    written = write_willow_experiment(tmp_path, "d3_at_q6_7", "X", 2, metadata_rounds=3)
+    with pytest.raises(DatasetFormatError, match="rounds = 3.*imply 2"):
+        load_willow_experiment(written["folder"])
+
+
+def test_bad_willow_path_is_rejected() -> None:
+    with pytest.raises(DatasetFormatError, match="not a dN_at_qR_C"):
+        parse_willow_path(Path("d3_at_q6_7/Y/r10"))
