@@ -266,3 +266,4 @@ None.
 - **Qubit counts**, from the circuits: surface 17/49/97/161 (2d² − 1), repetition 5/9/13/17 (2d − 1).
 - `pytest`: 52 passed (9 new: adapter, packing round trip, sinter end to end, per-round rate, crossing interpolation).
 - `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test` (19 passed), `maturin develop`, `ruff check .`: passed.
+- CI: both jobs passed on the push of this phase (run 52994255519), on Python 3.11.
