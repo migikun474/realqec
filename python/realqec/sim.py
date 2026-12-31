@@ -4,6 +4,8 @@ from typing import Literal, get_args
 
 import stim
 
+from realqec.si1000 import add_si1000_noise
+
 NoiseModel = Literal["code_capacity", "phenomenological", "circuit_level"]
 NOISE_MODELS: tuple[NoiseModel, ...] = get_args(NoiseModel)
 
@@ -56,3 +58,8 @@ def repetition_memory_circuit(
         rounds=distance if rounds is None else rounds,
         **noise_arguments(noise, p),
     )
+
+
+def surface_si1000_circuit(distance: int, p: float, rounds: int | None = None) -> stim.Circuit:
+    """Rotated surface-code Z memory with SI1000 noise of strength `p` (`realqec.si1000`)."""
+    return add_si1000_noise(surface_memory_circuit(distance, 0.0, rounds), p)
