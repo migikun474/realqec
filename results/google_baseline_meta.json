@@ -1,0 +1,25 @@
+{
+  "script": "scripts/google_baseline.py",
+  "command": "python scripts/google_baseline.py",
+  "created_utc": "2026-12-31T16:08:35+00:00",
+  "dataset": "Zenodo 6804040, google_qec3v5_experiment_data.zip (MD5 a7fd8b481c3087090093106382dc217d)",
+  "data_path": "data/google_qec3v5_experiment_data",
+  "experiments": "the 130 surface-code folders (repetition code left out)",
+  "decoder": "pymatching.Matching.from_detector_error_model(circuit_detector_error_model.dem), all shots",
+  "comparison": "McNemar z = (only_ours_wrong - only_provided_wrong) / sqrt(sum); |z| < 2 is within statistical error",
+  "fit": "maximum likelihood of P_L(r) = 1/2 (1 - (1 - 2 eps)^r) over each series' round counts, binomial counts",
+  "bootstrap": {
+    "resamples": 1000,
+    "seed": 20261231,
+    "method": "per experiment, error count redrawn from Binomial(shots, errors/shots), which equals resampling shots with replacement"
+  },
+  "workers": 16,
+  "python": "3.14.4",
+  "packages": {
+    "realqec": "0.1.0",
+    "stim": "1.16.0",
+    "pymatching": "2.4.0",
+    "numpy": "2.6.0",
+    "scipy": "1.18.1"
+  }
+}
