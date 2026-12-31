@@ -33,6 +33,19 @@ def noise_arguments(noise: NoiseModel, p: float) -> dict[str, float]:
     raise ValueError(f"unknown noise model {noise!r}; expected one of {NOISE_MODELS}")
 
 
+def surface_memory_circuit(distance: int, p: float, rounds: int | None = None) -> stim.Circuit:
+    """Generate a rotated surface-code Z-memory circuit with uniform circuit-level noise `p`.
+
+    `rounds` defaults to `distance`.
+    """
+    return stim.Circuit.generated(
+        "surface_code:rotated_memory_z",
+        distance=distance,
+        rounds=distance if rounds is None else rounds,
+        **noise_arguments("circuit_level", p),
+    )
+
+
 def repetition_memory_circuit(
     distance: int, p: float, noise: NoiseModel, rounds: int | None = None
 ) -> stim.Circuit:
