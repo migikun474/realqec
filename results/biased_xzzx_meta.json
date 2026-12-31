@@ -1,0 +1,54 @@
+{
+  "script": "scripts/biased_xzzx.py",
+  "command": "python scripts/biased_xzzx.py",
+  "created_utc": "2026-12-31T21:33:21+00:00",
+  "method": "Stretch phase S2: XZZX vs CSS rotated surface code under Z-biased noise, eta in {1, 10, 100}.\n\nNoise: biased Pauli errors on data qubits before a single round, with perfect gates and\nmeasurements (code capacity; see realqec.biased for the XZZX construction). For each code, bias,\ndistance and p, both an X-basis and a Z-basis memory are run. A shot fails the code if its basis\nobservable is mispredicted, and the combined failure rate is 1 - (1 - P_X)(1 - P_Z), treating the\ntwo experiments as independent.\n\nThresholds are the d = 7/9 crossing of the combined rate, interpolated in ln p, with a 1000-sample\nbootstrap that redraws each basis's count from Binomial(shots, errors / shots).",
+  "noise": "PAULI_CHANNEL_1(p/(2(eta+1)), p/(2(eta+1)), p*eta/(eta+1)) on data qubits before the round; X and Z swapped on the XZZX Hadamard sublattice",
+  "etas": [
+    1,
+    10,
+    100
+  ],
+  "distances": [
+    3,
+    5,
+    7,
+    9
+  ],
+  "rounds": 1,
+  "p_values": [
+    0.03,
+    0.03719072998355478,
+    0.04610501322365604,
+    0.0571559699229738,
+    0.07085574147844993,
+    0.0878392249703198,
+    0.10889349659452958,
+    0.1349942876270764,
+    0.16735120334869769,
+    0.20746378053881284,
+    0.25719098144621527,
+    0.31883734483905474,
+    0.39525978668609424,
+    0.49
+  ],
+  "limits": {
+    "max_shots": 2000000,
+    "max_errors": 20000
+  },
+  "workers": 16,
+  "sampling_seed": null,
+  "sampling_seed_note": "sinter.collect takes no seed; reruns agree statistically.",
+  "bootstrap": {
+    "resamples": 1000,
+    "seed": 20270102
+  },
+  "python": "3.14.4",
+  "packages": {
+    "realqec": "0.1.0",
+    "stim": "1.16.0",
+    "sinter": "1.16.0",
+    "pymatching": "2.4.0",
+    "numpy": "2.6.0"
+  }
+}
