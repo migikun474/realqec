@@ -1,0 +1,32 @@
+{
+  "script": "scripts/decode_timing.py",
+  "command": "python scripts/decode_timing.py",
+  "created_utc": "2026-12-31T15:50:33+00:00",
+  "cpu_model": "AMD Ryzen 7 7840HS w/ Radeon 780M Graphics",
+  "machine": "x86_64",
+  "os": "Linux-7.0.0-1010-gke-x86_64-with-glibc2.43",
+  "threads": "single: both decode_batch calls run on the calling thread",
+  "code": "stim surface_code:rotated_memory_z, uniform circuit-level noise p, rounds = d",
+  "distances": [
+    3,
+    5,
+    7,
+    9
+  ],
+  "p_values": [
+    0.001,
+    0.003,
+    0.01
+  ],
+  "warmup_shots": 2000,
+  "timed_shots": 20000,
+  "repeats": 3,
+  "seeds": "3000000 + i over (d, p) in order",
+  "python": "3.14.4",
+  "packages": {
+    "realqec": "0.1.0",
+    "stim": "1.16.0",
+    "pymatching": "2.4.0",
+    "numpy": "2.6.0"
+  }
+}
