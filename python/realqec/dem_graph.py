@@ -99,3 +99,19 @@ def _endpoints(
         f"error component with {len(detectors)} detectors {detectors} is not a graph edge; "
         f"in: {instruction}"
     )
+
+
+def graph_to_dem(graph: MatchingGraph) -> stim.DetectorErrorModel:
+    """Write a matching graph back out as a graphlike DEM, one `error` per edge.
+
+    Boundary edges become single-detector errors. Every detector is declared, so the DEM keeps
+    `graph.num_detectors` detectors even when some have no edges. `dem_to_matching_graph`
+    applied to the result gives `graph` back.
+    """
+    lines = []
+    for edge in graph.edges:
+        targets = [f"D{edge.u}"] if edge.v == graph.boundary else [f"D{edge.u}", f"D{edge.v}"]
+        targets += [f"L{i}" for i in range(64) if edge.obs_mask >> i & 1]
+        lines.append(f"error({edge.p!r}) {' '.join(targets)}")
+    lines += [f"detector D{d}" for d in range(graph.num_detectors)]
+    return stim.DetectorErrorModel("\n".join(lines))
