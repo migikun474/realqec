@@ -8,7 +8,7 @@ The source of truth for what is done. One entry per phase.
 | 1. Repetition code, simulated | Complete (2026-12-31) |
 | 2. Union-Find decoder in Rust | Complete (2026-12-31) |
 | 3. Surface code benchmarks | Complete except SI1000 (deferred until ftqasm Phase 5) |
-| 4. Real data: loading and baseline | Not started |
+| 4. Real data: loading and baseline | In progress: stopped for review of dataset notes |
 | 5. Learned edge weights and held-out comparison | Not started |
 | 6. Research note and polish | Not started |
 
@@ -269,3 +269,28 @@ None.
 - `pytest`: 52 passed (9 new: adapter, packing round trip, sinter end to end, per-round rate, crossing interpolation).
 - `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test` (19 passed), `maturin develop`, `ruff check .`: passed.
 - CI: both jobs passed on the push of this phase (run 52994255519), on Python 3.11.
+
+## Phase 4: Real data — loading and baseline — In progress (2026-12-31)
+
+Steps 1 and 2 are done. The work has stopped where the plan says to: before any loader is written, Sai reviews `docs/dataset_notes.md`.
+
+### Done so far
+
+- `scripts/download_google_2023.py`: downloads `google_qec3v5_experiment_data.zip` from Zenodo record 6804040 into `data/`.
+  - It checks the MD5 `a7fd8b481c3087090093106382dc217d`, read from <https://zenodo.org/api/records/6804040>, and the record URL is in a comment.
+  - It unpacks into `data/google_qec3v5_experiment_data/`, refusing any zip member that would land outside that folder.
+  - If the download fails, it prints manual instructions.
+  - Run on 2026-12-31: 315,490,804 bytes downloaded, MD5 matched, 2,095 entries unpacked. `data/` is git-ignored, so none of it is committed.
+- Read `README.txt` in full, then inspected the files read-only from the scratchpad, without running anything from the dataset folder.
+- `docs/dataset_notes.md`: folder structure, every file's meaning and format, the noise models and DEMs, the decoder predictions, consistency checks, README discrepancies, and three open questions.
+
+### Checked facts the loaders will rely on
+
+- 131 experiments: 104 at d = 3 (4 patches × 2 bases × 13 round counts), 26 at d = 5 (1 patch), and 1 repetition-code experiment at d = 25 with 50 rounds.
+- Every b8 and 01 file has exactly the size that `properties.yml` implies.
+- Stim's measurements-to-detections conversion reproduces `detection_events.b8` and `obs_flips_actual.01` bit for bit in all 131 experiments.
+- All 393 DEMs decompose into components of 1 or 2 detectors, and every probability lies strictly between 0 and 0.5.
+
+### Dependencies added
+
+None. The download script uses only the standard library.
