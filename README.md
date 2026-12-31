@@ -1,12 +1,16 @@
 # realqec
 
-A Union-Find decoder for quantum error correction, written in Rust with Python bindings. It is benchmarked under simulated noise models of increasing realism and then used to decode Google's published surface-code hardware data, including with edge weights learned from that data.
+A weighted Union-Find decoder for quantum error correction, written in Rust with Python bindings. It is benchmarked against PyMatching in simulation and then used on Google's published 2023 surface-code hardware data, with edge weights learned from that data and tested on held-out shots.
 
-**Status:** Phase 5 built and run (learned edge weights, held-out comparison on Google 2023 data); waiting for review. Phase 3's SI1000 benchmarks wait on `ftqasm`.
+![ε by decoder and edge weights on Google's 2023 data](figures/google_heldout_eps.png)
 
-![Repetition-code logical error rate vs p](figures/rep_code_threshold.png)
+*Logical error per round on Google's 2023 surface-code data, by decoder and edge weights. Learned weights are always tested on shots they were not learned from. Made by `scripts/google_heldout.py`.*
 
-See [`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md) for the plan and [`IMPLEMENTATION_LOG.md`](IMPLEMENTATION_LOG.md) for progress.
+## What's new here
+
+We decode Google's 2023 surface-code hardware shots with an open-source Union-Find decoder whose edge weights are learned from the device's own syndrome statistics and tested on held-out shots, which neither of the two closest prior works we found does: arXiv 2609.04557 leaves Union-Find out, and Google's dataset pairs its learned weights only with other decoders. Learned weights matter more than the choice between Union-Find and exact matching, but our plain p_ij estimate beats the dataset's noise-model weights only at d = 3, and Google's own learned weights stay the best.
+
+The full write-up, with limitations, is [`docs/report.md`](docs/report.md).
 
 ## Quick start
 
@@ -17,7 +21,24 @@ python -m venv .venv
 source .venv/bin/activate
 pip install maturin
 maturin develop --extras dev
-python -c "import realqec; print(realqec.__version__)"
+```
+
+Decode with the Union-Find decoder:
+
+```python
+import realqec, stim
+
+circuit = stim.Circuit.generated("surface_code:rotated_memory_z", distance=5, rounds=5,
+                                 after_clifford_depolarization=0.005)
+decoder = realqec.UFDecoder.from_dem(circuit.detector_error_model(decompose_errors=True))
+dets, obs = circuit.compile_detector_sampler().sample(10_000, separate_observables=True, bit_packed=True)
+predicted = decoder.decode_batch(dets)  # one uint64 observable mask per shot
+```
+
+Regenerate every figure and table in `figures/` and `results/`. This downloads the 315.5 MB Google dataset into `data/` and takes about 10 minutes:
+
+```bash
+bash scripts/reproduce_all.sh
 ```
 
 ## Checks
@@ -36,9 +57,11 @@ ruff check .
 |---|---|
 | `crates/uf_decoder/` | Pure Rust decoder, no Python dependency |
 | `crates/uf_py/` | PyO3 bindings, built with maturin as `realqec._core` |
-| `python/realqec/` | The Python package |
-| `scripts/` | One script per figure or table |
-| `tests/` | pytest suite |
-| `results/`, `figures/` | Script outputs |
+| `python/realqec/` | Simulation, DEM graphs, sinter adapter, dataset loaders, p_ij estimation, analysis |
+| `scripts/` | One script per figure or table, plus `reproduce_all.sh` |
+| `tests/` | pytest suite (no dataset download needed) |
+| `results/`, `figures/` | Script outputs, with metadata (seeds, shot counts, versions) |
 | `data/` | Downloaded datasets (git-ignored) |
-| `docs/` | Learning notes, dataset notes, report |
+| `docs/` | `report.md` (research note), `dataset_notes.md`, `learning_notes.md` |
+
+[`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md) is the plan; [`IMPLEMENTATION_LOG.md`](IMPLEMENTATION_LOG.md) records what was done and how it was checked.
