@@ -1,6 +1,123 @@
-# realqec: research note
+# Learned edge weights for Union-Find decoding of Google's 2023 surface-code data
 
-*Draft. Phase 5 step 1: prior work and our contribution, written before any Phase 5 code. The rest of the report is written in Phase 6.*
+*realqec research note. Every number here was produced by a script in `scripts/` and is stored in `results/`. The source of each table is given next to it. Rerun everything with `scripts/reproduce_all.sh`.*
+
+## Question
+
+How much do edge weights learned from a device's own syndrome data help a fast, approximate decoder (Union-Find) on real hardware data? And how does that compare with what they do for exact minimum-weight matching (PyMatching)? Along the way we build the Union-Find decoder, check it against PyMatching in simulation, and reproduce a known baseline on the real data before changing any weights.
+
+## Summary
+
+- **Our Union-Find decoder** (Rust, with Python bindings) is close to PyMatching in accuracy:
+  - within a factor of 1.15 on simulated repetition codes;
+  - within 1.21 on the simulated surface code, where its threshold is 1.04% against PyMatching's 1.10%.
+
+  It is 1.0–3.5× *slower* than PyMatching on this machine, which is unexpected for Union-Find. The likely cause is our implementation, and it is unconfirmed.
+- **On Google's 2023 data**, our PyMatching run reproduces the dataset's own PyMatching predictions within statistical error.
+- **Learned weights matter more than the choice of decoder.** Held-out learned weights cut UF's logical error per round by 13% at d = 3 compared with uniform weights; switching decoder at fixed weights changes it by 2–6%. Our own p_ij weights beat the dataset's noise-model weights at d = 3 (6 of 8 series) but not at d = 5. Google's own learned weights, shipped with the dataset, are the best for both decoders in all 10 series.
+
+## Methods
+
+**Decoder** (`crates/uf_decoder`). Union-Find decoding after N. Delfosse and N. H. Nickerson, "Almost-linear time decoding algorithm for topological codes", Quantum 5, 595 (2021), arXiv:1709.06218 (checked against the paper). That paper grows odd clusters by half an edge at a time on an unweighted graph, merges them with a union-find structure, then applies a peeling decoder. We use a weighted version, as the project plan specifies.
+
+- Edge weights are w = round(1000 · ln((1 − p)/p)), at least 1.
+- Each growth round advances every odd cluster by the smallest integer step that fully grows some edge.
+- Peeling works on a spanning forest rooted at the boundary where it can be.
+- `decode` never allocates. A test checks that no buffer capacity changes over 1,200 decodes.
+- Python bindings (`crates/uf_py`, PyO3) take Stim bit-packed shots and release the GIL. `realqec.sinter_adapter` makes the decoder usable from sinter.
+
+**Simulation.** Stim's generated circuits:
+
+- `repetition_code:memory` and `surface_code:rotated_memory_z`;
+- rounds = d;
+- uniform noise through Stim's four generator noise arguments, at three levels of realism (`realqec.sim`).
+
+DEMs become matching graphs with `realqec.dem_graph`, whose edges match PyMatching's own graph edge for edge.
+
+**Hardware data.** Zenodo record 6804040 (Google Quantum AI, data for "Suppressing quantum errors by scaling a surface code logical qubit"; CC-BY-4.0). Its format is documented and checked in `docs/dataset_notes.md`.
+
+- We use its 130 surface-code experiments: d = 3 on 4 patches and d = 5 on 1 patch; X and Z bases; 13 round counts from 1 to 25; 50,000 shots each.
+- That makes 10 (distance, patch, basis) series.
+
+**Logical error per round.**
+
+- ε is fitted for each series by maximum likelihood of P_L(r) = ½(1 − (1 − 2ε)^r) over all 13 round counts, treating each count as binomial.
+- 95% intervals come from 1,000 bootstrap resamples over shots, with a fixed seed.
+
+**Learned weights** (`realqec.pij`). The method is from Chen, Satzinger et al., Nature 595 (2021), supplement Section VI, checked against that text.
+
+- Each graph edge (i, j) gets p_ij from Eq. (S11), using detection-event averages.
+- Each boundary edge is then solved from 1 − 2⟨x_i⟩ = ∏_e (1 − 2p_e).
+- Estimates are clipped to [10⁻⁶, 0.49] and counted.
+
+**Held-out evaluation.**
+
+- Each experiment's shots are split at random into halves A and B. Weights learned on A decode B, weights learned on B decode A, and the error counts are added.
+- Google's pij DEMs are used the way their README recommends: the even-shot DEM decodes the odd shots, and the other way round.
+- The graph's edges and observable masks always come from the dataset's noise-model DEM; only the probabilities change.
+
+## Results
+
+### 1. Union-Find vs PyMatching in simulation
+
+**Repetition code**, d = 3–9, both decoders on the same seeded shots. UF made between 0.87× and 1.15× PyMatching's errors at every sweep point where PyMatching made at least 10 errors. Under code-capacity noise the two decoders were identical at every point. At p = 0.01 with 1,000,000 shots per circuit, the largest ratio was 1.057. *Source: `scripts/fig_rep_uf_vs_mwpm.py`; `results/rep_uf_vs_mwpm.csv`, `results/rep_uf_vs_mwpm_p001.csv`; `figures/rep_uf_vs_mwpm.png`.*
+
+**Rotated surface code**, uniform circuit-level noise. Logical error per round, UF ÷ PyMatching, over points where PyMatching made at least 100 errors: 0.95–1.21. *Source: `scripts/fig_surface_ler.py`; `results/surface_ler.csv`; `figures/surface_ler.png`.*
+
+**Threshold**, where the d = 7 and d = 9 curves cross, on a dense grid, with 95% bootstrap intervals:
+
+| Decoder | Crossing p | 95% interval |
+|---|---|---|
+| PyMatching | 0.01097 | [0.01062, 0.01123] |
+| Union-Find | 0.01043 | [0.01013, 0.01085] |
+
+The crossing moves down as d grows: PyMatching's 3/5, 5/7 and 7/9 crossings are 0.01224, 0.01179 and 0.01097. So these are upper-leaning estimates. *Source: `scripts/surface_threshold.py`; `results/surface_thresholds.csv`; `figures/surface_threshold.png`.*
+
+**Speed**, single-threaded on an AMD Ryzen 7 7840HS, µs per round:
+
+| p | d = 3, UF / MWPM | d = 9, UF / MWPM | Ratio at d = 9 |
+|---|---|---|---|
+| 0.001 | 0.015 / 0.014 | 0.546 / 0.266 | 2.05 |
+| 0.01 | 0.196 / 0.137 | 18.45 / 5.35 | 3.45 |
+
+*Source: `scripts/decode_timing.py`; `results/decode_timing.csv`; `figures/decode_timing.png`.*
+
+### 2. Baseline on the 2023 hardware data
+
+PyMatching configured from the dataset's `circuit_detector_error_model.dem` was run on all 6,500,000 shots and compared with the dataset's own PyMatching predictions:
+
+- **Shots where the predictions differ:** 8,448 (0.13%).
+- **Total errors:** ours 1,861,332, theirs 1,861,576.
+- **Paired McNemar test:** 2 of 130 experiments reach |z| ≥ 2, where about 6 are expected by chance.
+- **ε:** our fitted ε matches theirs to within 5 × 10⁻⁵ in all 10 series.
+
+*Source: `scripts/google_baseline.py`; `results/google_baseline_experiments.csv`, `results/google_eps.csv`; `figures/google_logical_error_vs_rounds.png`.*
+
+### 3. Learned weights, held out
+
+Mean ε over series:
+
+| Decoder, weights | d = 3 | d = 5 |
+|---|---|---|
+| UF, uniform | 0.04350 | 0.04853 |
+| MWPM, uniform | 0.04073 | 0.04768 |
+| MWPM, SI1000 | not run (see Limitations) | not run |
+| MWPM, dataset noise-model DEM | 0.03717 | 0.03761 |
+| UF, our p_ij | 0.03779 | 0.04095 |
+| MWPM, our p_ij | 0.03658 | 0.03876 |
+| MWPM, Google pij DEM | 0.03605 | 0.03713 |
+| UF, Google pij DEM | 0.03722 | 0.03923 |
+
+*Source: `scripts/google_heldout.py`; `results/google_heldout_eps.csv` (per series, with 95% intervals) and `results/google_heldout_experiments.csv`; `figures/google_heldout_eps.png`.*
+
+Across the 10 series:
+
+- UF with our learned weights beats UF with uniform weights in 10 of 10.
+- MWPM with our learned weights beats the noise-model DEM in 6 of 8 d = 3 series and 0 of 2 d = 5 series.
+- Google's pij DEM beats the noise-model DEM in 10 of 10.
+- 928 of 155,716 edge estimates (0.60%) were clipped, all at the lower bound.
+
+**Edge weights.** On `surface_code_bZ_d5_r25_center_5_5`, from the same even-index shots, our p_ij agrees with Google's pij in the median (ratio 0.999) but scatters much more. The correlation of log₁₀ p with Google's is 0.72; Google's correlates 0.95 with the noise model. With 25,000 shots, small edge probabilities are noisy, and d = 5 graphs have more of them, which fits our weights doing worse at d = 5. The 20 most different edges are marked in the figure. *Source: `results/google_edge_weights.csv`; `figures/google_edge_weights.png`.*
 
 ## Relation to prior work: arXiv 2609.04557
 
@@ -44,8 +161,34 @@
 
 On Google's 2023 surface-code data (130 experiments, d = 3 and 5), we decode the real device shots with our own open-source weighted Union-Find decoder and compare it with PyMatching on the same shots. PyMatching runs with uniform weights, the dataset's noise-model DEM, and weights we learn from the detection events with the p_ij method; Union-Find runs with uniform and learned weights. Learned weights are always estimated on one half of each experiment's shots and used on the other half, never on the shots they came from. Neither of the two closest prior works we have read does this (we have not done a wider literature search): arXiv 2609.04557 leaves Union-Find out, never decodes device shots with learned weights, and uses Willow rather than the 2023 data. Google's dataset ships learned (pij) weights, but pairs them only with its own belief-matching and tensor-network decoders. So the question we can answer is how much learned weights help a fast, approximate decoder on real hardware data, compared with exact matching. We claim nothing about thresholds or about Willow. Our p_ij estimate is a reimplementation of a published method, not a new one, and the comparison with SI1000 weights (decoder 3 in the plan) waits on `ftqasm`'s SI1000 noise.
 
-## Open questions for Sai before Phase 5 continues
 
-1. Is the contribution paragraph above accurate and modest enough to build on?
-2. **Decoder 3** (PyMatching with SI1000 at a fitted p) needs SI1000, which is deferred until `ftqasm` Phase 5. Should Phase 5 leave that row empty and fill it later, as Phase 3 does?
-3. Should Google's own pij DEMs be added as an extra row, PyMatching and UF each decoding the half of shots they were *not* estimated from? This compares our p_ij weights with Google's directly. It is the open question deferred from Phase 4.
+## Limitations
+
+- **SI1000 is missing.** Row 3 of the comparison (MWPM with SI1000 weights) and the SI1000 benchmarks in simulation wait on SI1000 noise from the companion project `ftqasm`. No SI1000 rates were invented.
+- **Union-Find is slower than PyMatching** in our implementation, up to 3.5× at d = 9. We guess this is because each growth round rescans every active cluster's frontier, but we have not checked.
+- **The ε model has one parameter.** Fitting single experiments gives ε rising from about 0.008 at r = 1 to about 0.04 at r ≥ 13 (d = 5, Z basis), so one ε per series is an approximation. An offset term, or leaving out early rounds, would change the values.
+- **Intervals are too narrow for learned weights.** They resample the decoded shots but leave out the uncertainty of estimating the weights.
+- **Our p_ij is the plain published estimator,** with no smoothing. Google reports using a refined procedure for boundary edges that it does not describe.
+- **The comparison with the 2023 paper is limited.** Our numbers are checked against the dataset's own predictions, not against the paper's reported ε; we have not read the paper in this project. Our novelty claim rests on the two closest works we read (arXiv 2609.04557 and the dataset itself), not on a wider literature search.
+- **Scope:**
+  - simulated thresholds only to d = 9;
+  - hardware data only at d = 3 and 5, with one d = 5 patch;
+  - the d = 25 repetition-code experiment left out;
+  - no drift check, since the dataset has no timestamps.
+- **Timing comes from one machine,** with a desktop file indexer using one core.
+
+## Next steps
+
+1. Add SI1000 (row 3 and the Phase 3 benchmarks) once `ftqasm` provides it.
+2. Profile Union-Find: count growth rounds per shot, then try uniform half-edge growth or an event queue. The goal is to make it faster than PyMatching, as the algorithm promises.
+3. Make the p_ij estimate less noisy: pool round counts of the same patch, regularise towards the noise model, and estimate per-edge uncertainty, which arXiv 2609.04557 also names as future work.
+4. Fit ε with an offset term and compare it with the paper's own fitting method, after reading the paper.
+5. Stretch phases if Sai asks: Willow data (S1), XZZX under biased noise (S2), a multi-threaded `decode_batch` (S3).
+
+## Reproducing
+
+`scripts/reproduce_all.sh` regenerates every figure and table, after the setup in `README.md`. A run from a clean checkout is recorded in `IMPLEMENTATION_LOG.md` (Phase 6).
+
+- The seeded scripts reproduce their error counts exactly.
+- sinter does not take a seed, so the sinter-sampled scripts (Phase 1 and 3 figures, thresholds) agree statistically.
+- Timing depends on the machine.
