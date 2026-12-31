@@ -36,9 +36,10 @@ dets, obs = circuit.compile_detector_sampler().sample(
     10_000, separate_observables=True, bit_packed=True
 )
 predicted = decoder.decode_batch(dets)  # one uint64 observable mask per shot
+faster = decoder.decode_batch(dets, threads=0)  # same answers, all CPU cores
 ```
 
-Regenerate every figure and table in `figures/` and `results/`. This downloads the 315.5 MB Google dataset into `data/` and takes about 10 minutes:
+Regenerate every figure and table in `figures/` and `results/`. This downloads the 315.5 MB Google dataset into `data/` and takes about 20 minutes:
 
 ```bash
 bash scripts/reproduce_all.sh
@@ -60,7 +61,7 @@ ruff check .
 |---|---|
 | `crates/uf_decoder/` | Pure Rust decoder, no Python dependency |
 | `crates/uf_py/` | PyO3 bindings, built with maturin as `realqec._core` |
-| `python/realqec/` | Simulation, DEM graphs, sinter adapter, dataset loaders, p_ij estimation, analysis |
+| `python/realqec/` | Simulation (uniform, SI1000, biased/XZZX), DEM graphs, sinter adapter, dataset loaders, p_ij estimation, analysis |
 | `scripts/` | One script per figure or table, plus `reproduce_all.sh` |
 | `tests/` | pytest suite (no dataset download needed) |
 | `results/`, `figures/` | Script outputs, with metadata (seeds, shot counts, versions) |

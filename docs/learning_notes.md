@@ -299,3 +299,41 @@ Mean ε over series:
 A reproduction check has to test each kind against the right standard.
 
 **Tiny worked example.** A repeated sinter task gives a new error count. Is the change just noise? With rates p₁ = k₁/n₁ and p₂ = k₂/n₂, compute z = (p₁ − p₂) / √(p₁(1 − p₁)/n₁ + p₂(1 − p₂)/n₂). Over the 122 surface-code tasks with errors, chance alone should push |z| above 2 in about 5% of them, around 6. The clean run had 8, and none above 3. That's consistent with noise. The seeded files, meanwhile, came out byte-identical.
+
+## §7 SI1000, and two stretch phases (XZZX under biased noise, threads)
+
+**What this does.**
+
+- **SI1000:** adds the "superconducting-inspired" noise model and uses it twice: for the simulated surface-code threshold, and as a simulated noise model fitted to the real Google data.
+- **S2:** compares the XZZX surface code with the ordinary (CSS) one when Z errors dominate.
+- **S3:** lets `decode_batch` use several CPU threads.
+
+**The one idea to explain in an interview.** A code should match the noise. Real qubits often dephase (Z errors) much more than they bit-flip. In the CSS surface code, only the X-type checks see Z errors, so strong bias wastes half the checks and the threshold *drops*, towards about 10%. The XZZX code is the same code with a Hadamard on every other qubit. Now every check sees Z errors, and under strong bias they line up along diagonals that act like long repetition codes. The threshold *rises*: about 16% at η = 1, 27% at η = 10, and about 45% or more at η = 100.
+
+### SI1000 in one table
+
+Each operation gets its own noise, scaled from one number p:
+
+- a two-qubit CZ gets p;
+- one-qubit gates get p/10;
+- reset gets a 2p bit flip;
+- measurement gets a 5p bit flip, the worst, as on real superconducting chips;
+- a qubit idling for a step gets p/10;
+- a qubit waiting while others are measured gets 2p.
+
+Measurement is slow and noisy here, which is why SI1000 thresholds (about 0.66% for MWPM) are lower than with uniform noise (about 1.1%).
+
+### Why XZZX can be simulated with CSS circuits
+
+H swaps X and Z: H X H = Z. Put H on qubit q, and a Z error on q in the XZZX code is the same thing as an X error on q in the CSS code. So rather than build new circuits, we run Stim's CSS circuits and swap p_X and p_Z on the Hadamard qubits.
+
+**Tiny worked example.** p = 0.1 and η = 10 gives p_Z = 0.1 · 10/11 = 0.0909 and p_X = p_Y = 0.1 / 22 = 0.0045.
+
+- **CSS:** every data qubit gets (p_X, p_Y, p_Z) = (0.0045, 0.0045, 0.0909).
+- **XZZX:** half the qubits get (0.0045, 0.0045, 0.0909) and the other half get (0.0909, 0.0045, 0.0045).
+
+The XZZX version spreads the dominant error over both check types.
+
+### Threads
+
+Each thread gets its own copy of the decoder and a share of the shots. The shots are independent, so the answers can't change, only how fast they arrive. On this 8-core laptop, 8 threads are about 7.5× faster than one. 16 threads give only about 9×, because two hardware threads share each core.

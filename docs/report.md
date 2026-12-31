@@ -10,7 +10,8 @@ How much do edge weights learned from a device's own syndrome data help a fast, 
 
 - **Our Union-Find decoder** (Rust, with Python bindings) is close to PyMatching in accuracy:
   - within a factor of 1.15 on simulated repetition codes;
-  - within 1.21 on the simulated surface code, where its threshold is 1.04% against PyMatching's 1.10%.
+  - within 1.21 on the simulated surface code under uniform noise, where its threshold is 1.04% against PyMatching's 1.10%;
+  - under SI1000 noise, 0.61% against 0.66%.
 
   It is 1.0–3.5× *slower* than PyMatching on this machine, which is unexpected for Union-Find. The likely cause is our implementation, and it is unconfirmed.
 - **On Google's 2023 data**, our PyMatching run reproduces the dataset's own PyMatching predictions within statistical error.
@@ -33,6 +34,11 @@ How much do edge weights learned from a device's own syndrome data help a fast, 
 - uniform noise through Stim's four generator noise arguments, at three levels of realism (`realqec.sim`).
 
 DEMs become matching graphs with `realqec.dem_graph`, whose edges match PyMatching's own graph edge for edge.
+
+**SI1000** (`realqec.si1000`). The superconducting-inspired model of C. Gidney, M. Newman, A. Fowler and M. Broughton, "A Fault-Tolerant Honeycomb Memory", Quantum 5, 605 (2021), Table 2, checked against the paper: CZ(p), AnyClifford1(p/10), InitZ(2p), MZ(5p), Idle(p/10), ResonatorIdle(2p).
+
+- It is added to noiseless circuits one TICK-delimited time step at a time.
+- CX is rewritten as H·CZ·H, without cancelling neighbouring H gates. Our SI1000 circuits are therefore longer, and noisier, than circuits designed for CZ.
 
 **Hardware data.** Zenodo record 6804040 (Google Quantum AI, data for "Suppressing quantum errors by scaling a surface code logical qubit"; CC-BY-4.0). Its format is documented and checked in `docs/dataset_notes.md`.
 
@@ -73,6 +79,15 @@ DEMs become matching graphs with `realqec.dem_graph`, whose edges match PyMatchi
 
 The crossing moves down as d grows: PyMatching's 3/5, 5/7 and 7/9 crossings are 0.01224, 0.01179 and 0.01097. So these are upper-leaning estimates. *Source: `scripts/surface_threshold.py`; `results/surface_thresholds.csv`; `figures/surface_threshold.png`.*
 
+**Threshold under SI1000** (d = 7/9 crossing, same method):
+
+| Decoder | Crossing p | 95% interval |
+|---|---|---|
+| PyMatching | 0.00659 | [0.00636, 0.00682] |
+| Union-Find | 0.00613 | [0.00587, 0.00640] |
+
+Per round, UF ÷ PyMatching was 0.91–1.25 at points with at least 100 PyMatching errors. *Source: `scripts/surface_si1000.py`; `results/surface_si1000_thresholds.csv`, `results/surface_si1000_ler.csv`; `figures/surface_si1000.png`.*
+
 **Speed**, single-threaded on an AMD Ryzen 7 7840HS, µs per round:
 
 | p | d = 3, UF / MWPM | d = 9, UF / MWPM | Ratio at d = 9 |
@@ -101,7 +116,7 @@ Mean ε over series:
 |---|---|---|
 | UF, uniform | 0.04350 | 0.04853 |
 | MWPM, uniform | 0.04073 | 0.04768 |
-| MWPM, SI1000 | not run (see Limitations) | not run |
+| MWPM, SI1000 at fitted p | 0.03768 | 0.03813 |
 | MWPM, dataset noise-model DEM | 0.03717 | 0.03761 |
 | UF, our p_ij | 0.03779 | 0.04095 |
 | MWPM, our p_ij | 0.03658 | 0.03876 |
@@ -115,9 +130,41 @@ Across the 10 series:
 - UF with our learned weights beats UF with uniform weights in 10 of 10.
 - MWPM with our learned weights beats the noise-model DEM in 6 of 8 d = 3 series and 0 of 2 d = 5 series.
 - Google's pij DEM beats the noise-model DEM in 10 of 10.
+- MWPM with SI1000 at a fitted p beats uniform weights in 10 of 10, and the noise-model DEM in 3 of 10. For each half of each experiment, p is fitted so that Google's own circuit with SI1000 noise predicts that half's mean detection fraction; it is then used on the other half. The fitted values are p = 0.0041–0.0059.
 - 928 of 155,716 edge estimates (0.60%) were clipped, all at the lower bound.
 
 **Edge weights.** On `surface_code_bZ_d5_r25_center_5_5`, from the same even-index shots, our p_ij agrees with Google's pij in the median (ratio 0.999) but scatters much more. The correlation of log₁₀ p with Google's is 0.72; Google's correlates 0.95 with the noise model. With 25,000 shots, small edge probabilities are noisy, and d = 5 graphs have more of them, which fits our weights doing worse at d = 5. The 20 most different edges are marked in the figure. *Source: `results/google_edge_weights.csv`; `figures/google_edge_weights.png`.*
+
+### 4. Stretch phases
+
+**S3: multi-threaded decoding.** `UFDecoder.decode_batch(packed, threads=n)` spreads shots over n threads with rayon. Each thread works on its own copy of the decoder, so the predictions are identical to single-threaded decoding (checked in every run). Speed-up on the d = 9 surface code:
+
+| Threads | p = 0.001 | p = 0.01 |
+|---|---|---|
+| 2 | 1.98× | 1.98× |
+| 4 | 3.95× | 3.94× |
+| 8 | 6.95× | 7.48× |
+| 16 | 8.19× | 8.89× |
+
+This machine has 8 cores and 16 hardware threads, which explains the small gain from 8 to 16. With 8 threads, UF is faster than single-threaded PyMatching, though PyMatching can be parallelised the same way. *Source: `scripts/decode_threads.py`; `results/decode_threads.csv`; `figures/decode_threads.png`.*
+
+**S2: XZZX vs CSS under Z-biased noise.**
+
+- **Bias:** η = p_Z / (p_X + p_Y).
+- **Codes:** the XZZX code is the CSS rotated surface code with a Hadamard on one diagonal of every plaquette. Biased noise on XZZX is simulated exactly as CSS with X and Z swapped on those qubits.
+- **Setting:** data-qubit noise only (code capacity), with both logical bases combined.
+
+Threshold of the combined failure, d = 7/9 crossing:
+
+| η | CSS, MWPM | XZZX, MWPM | CSS, UF | XZZX, UF |
+|---|---|---|---|---|
+| 1 | 0.148 | 0.163 | 0.153 | 0.161 |
+| 10 | 0.101 | 0.274 | 0.099 | 0.266 |
+| 100 | 0.098 | ≈ 0.45–0.49 | 0.098 | ≥ 0.45 |
+
+The CSS code gets *worse* as noise becomes more biased. It approaches its pure-dephasing threshold of about 10%, because only one of its two check types sees Z errors. XZZX gets much *better*, because every check sees Z errors and, under strong bias, they line up along diagonals that behave like long repetition codes. At η = 100 its threshold reaches the top of the measurable range: edge probabilities must stay below 0.5, so it is only bounded below. UF tracks MWPM closely here too. Intervals are in the CSV. *Source: `scripts/biased_xzzx.py`; `results/biased_xzzx_thresholds.csv`; `figures/biased_xzzx.png`.*
+
+**S1: Willow data** (Zenodo 13273331) is not done. The smallest archive is 5.7 GB, over the project's 1 GB limit for downloading without asking.
 
 ## Relation to prior work: arXiv 2609.04557
 
@@ -159,12 +206,15 @@ Across the 10 series:
 
 ## Our contribution
 
-On Google's 2023 surface-code data (130 experiments, d = 3 and 5), we decode the real device shots with our own open-source weighted Union-Find decoder and compare it with PyMatching on the same shots. PyMatching runs with uniform weights, the dataset's noise-model DEM, and weights we learn from the detection events with the p_ij method; Union-Find runs with uniform and learned weights. Learned weights are always estimated on one half of each experiment's shots and used on the other half, never on the shots they came from. Neither of the two closest prior works we have read does this (we have not done a wider literature search): arXiv 2609.04557 leaves Union-Find out, never decodes device shots with learned weights, and uses Willow rather than the 2023 data. Google's dataset ships learned (pij) weights, but pairs them only with its own belief-matching and tensor-network decoders. So the question we can answer is how much learned weights help a fast, approximate decoder on real hardware data, compared with exact matching. We claim nothing about thresholds or about Willow. Our p_ij estimate is a reimplementation of a published method, not a new one, and the comparison with SI1000 weights (decoder 3 in the plan) waits on `ftqasm`'s SI1000 noise.
+On Google's 2023 surface-code data (130 experiments, d = 3 and 5), we decode the real device shots with our own open-source weighted Union-Find decoder and compare it with PyMatching on the same shots. PyMatching runs with uniform weights, the dataset's noise-model DEM, and weights we learn from the detection events with the p_ij method; Union-Find runs with uniform and learned weights. Learned weights are always estimated on one half of each experiment's shots and used on the other half, never on the shots they came from. Neither of the two closest prior works we have read does this (we have not done a wider literature search): arXiv 2609.04557 leaves Union-Find out, never decodes device shots with learned weights, and uses Willow rather than the 2023 data. Google's dataset ships learned (pij) weights, but pairs them only with its own belief-matching and tensor-network decoders. So the question we can answer is how much learned weights help a fast, approximate decoder on real hardware data, compared with exact matching. We claim nothing about thresholds or about Willow. Our p_ij estimate is a reimplementation of a published method, not a new one. The SI1000 comparison (decoder 3 in the plan) uses our own implementation of the published SI1000 model.
 
 
 ## Limitations
 
-- **SI1000 is missing.** Row 3 of the comparison (MWPM with SI1000 weights) and the SI1000 benchmarks in simulation wait on SI1000 noise from the companion project `ftqasm`. No SI1000 rates were invented.
+- **SI1000 caveats.**
+  - Our CX-to-CZ rewrite isn't optimised, so simulated SI1000 thresholds are probably lower than for circuits designed for CZ.
+  - The plan doesn't say what "fitted p" is fitted to. We chose the mean detection fraction, held out.
+  - We implement SI1000 ourselves rather than using `ftqasm`'s, because `ftqasm` is private. The rates agree with both the paper and `ftqasm`.
 - **Union-Find is slower than PyMatching** in our implementation, up to 3.5× at d = 9. We guess this is because each growth round rescans every active cluster's frontier, but we have not checked.
 - **The ε model has one parameter.** Fitting single experiments gives ε rising from about 0.008 at r = 1 to about 0.04 at r ≥ 13 (d = 5, Z basis), so one ε per series is an approximation. An offset term, or leaving out early rounds, would change the values.
 - **Intervals are too narrow for learned weights.** They resample the decoded shots but leave out the uncertainty of estimating the weights.
@@ -179,11 +229,10 @@ On Google's 2023 surface-code data (130 experiments, d = 3 and 5), we decode the
 
 ## Next steps
 
-1. Add SI1000 (row 3 and the Phase 3 benchmarks) once `ftqasm` provides it.
-2. Profile Union-Find: count growth rounds per shot, then try uniform half-edge growth or an event queue. The goal is to make it faster than PyMatching, as the algorithm promises.
-3. Make the p_ij estimate less noisy: pool round counts of the same patch, regularise towards the noise model, and estimate per-edge uncertainty, which arXiv 2609.04557 also names as future work.
-4. Fit ε with an offset term and compare it with the paper's own fitting method, after reading the paper.
-5. Stretch phases if Sai asks: Willow data (S1), XZZX under biased noise (S2), a multi-threaded `decode_batch` (S3).
+1. Profile Union-Find: count growth rounds per shot, then try uniform half-edge growth or an event queue. The goal is to make it faster than PyMatching, as the algorithm promises.
+2. Make the p_ij estimate less noisy: pool round counts of the same patch, regularise towards the noise model, and estimate per-edge uncertainty, which arXiv 2609.04557 also names as future work.
+3. Fit ε with an offset term and compare it with the paper's own fitting method, after reading the paper.
+4. Willow data (S1). The smallest archive is 5.7 GB and needs Sai's OK before downloading.
 
 ## Reproducing
 

@@ -7,10 +7,13 @@ The source of truth for what is done. One entry per phase.
 | 0. Scaffold | Complete (2026-12-31) |
 | 1. Repetition code, simulated | Complete (2026-12-31) |
 | 2. Union-Find decoder in Rust | Complete (2026-12-31) |
-| 3. Surface code benchmarks | Complete except SI1000 (deferred until ftqasm Phase 5) |
+| 3. Surface code benchmarks | Complete (SI1000 added 2027-01-01) |
 | 4. Real data: loading and baseline | Complete (2026-12-31) |
-| 5. Learned edge weights and held-out comparison | Complete except the SI1000 row (2026-12-31) |
+| 5. Learned edge weights and held-out comparison | Complete (SI1000 row added 2027-01-01) |
 | 6. Research note and polish | Complete (2027-01-01) |
+| S1. Willow data | Blocked: the smallest archive is 5.7 GB, which needs Sai's OK (over 1 GB) |
+| S2. XZZX vs CSS under biased noise | Complete (2027-01-01) |
+| S3. Multi-threaded decode_batch | Complete (2027-01-01) |
 
 ## Phase 0: Scaffold — Complete (2026-12-31)
 
@@ -560,3 +563,112 @@ Sai approved `docs/report.md` on 2027-01-01.
 - No licence file yet (Sai's choice).
 - Stretch phases S1–S3 are only started if Sai asks.
 - CI: both jobs passed on the push of this phase (run 53033004948), on Python 3.11.
+
+## Follow-ups: licence, SI1000, stretch phases — 2027-01-01
+
+Sai asked to "finish" the open items. Asked together (2027-01-01), Sai chose:
+- licence: **MIT**;
+- SI1000: **implement it here from the paper**;
+- check-ins: **a summary after each phase, carrying on unless a decision or a failure needs Sai**.
+
+### Licence
+
+`LICENSE` (MIT, © 2026 Amirishetty Sai Vignesh). `license = "MIT"` is set in the Cargo workspace (inherited by both crates) and in `pyproject.toml`, with `license-files`. The README has a licence section noting that the Google dataset (CC-BY-4.0) is downloaded, not redistributed.
+
+### SI1000 (Phase 3 step 3 and Phase 5 row 3)
+
+- **Why not ftqasm's.** When this started, `ftqasm`'s log showed its Phase 5 complete, with an SI1000 model. Sai's answer had assumed it wasn't there yet. The plan prefers ftqasm's model, but ftqasm is a **private** repository and realqec is public. Depending on it would break CI and stop anyone else reproducing the results. So SI1000 is implemented in realqec, as Sai chose, and checked against both the paper and ftqasm's rates.
+- **Source check.** C. Gidney, M. Newman, A. Fowler and M. Broughton, "A Fault-Tolerant Honeycomb Memory", Quantum 5, 605 (2021), arXiv:2108.10457. The v2 HTML was read on 2027-01-01.
+  - Table 2's SI1000 column is CZ(p), AnyClifford1(p/10), InitZ(2p), MZ(5p), Idle(p/10), ResonatorIdle(2p). This matches ftqasm's `docs/design.md`.
+  - Table 1 says the rules stack.
+  - Table 1 does not define "CZ(p)" itself. It is read as AnyClifford2 applied to CZ (a two-qubit depolarizing channel after the gate), as ftqasm does.
+- **`python/realqec/si1000.py`:**
+  - `add_si1000_noise(circuit, p)` adds the model to a noiseless circuit, using TICK-delimited time steps.
+  - CX becomes H·CZ·H in three time steps, with no H cancellation, so the circuits are longer than CZ-native designs.
+  - A sweep-controlled CX is treated as an X gate on its target.
+  - It rejects gates outside the gate set, noisy input, and p outside [0, 0.2].
+  - `expected_detection_fraction(dem)` and `fit_si1000_strength(circuit, fraction)` support the fit below.
+  - `sim.surface_si1000_circuit`.
+- **Tests:** 13 in `tests/test_si1000.py`:
+  - exact noisy circuits for the rates, Idle/ResonatorIdle stacking and MR;
+  - the CX decomposition's tableau, and the sweep-controlled CX;
+  - rejections;
+  - a noiseless surface code giving no detections;
+  - the expected detection fraction against sampling;
+  - the fit recovering the p that generated the data (within 5%).
+- **Phase 3, SI1000** (`scripts/surface_si1000.py`, 177 s, 362,428,413 shots):
+  - The plan's main grid (10 p from 1e-4 to 1e-2) plus a dense grid from 0.004 to 0.010, chosen after a range-finding run, d = 3–9, both decoders.
+  - d = 7/9 threshold:
+
+    | Decoder | Crossing p | 95% interval |
+    |---|---|---|
+    | PyMatching | 0.00659 | [0.00636, 0.00682] |
+    | UF | 0.00613 | [0.00587, 0.00640] |
+
+  - UF ÷ PyMatching per round, at points with at least 100 PyMatching errors: 0.91–1.25 (29 points).
+  - Outputs: `results/surface_si1000_*.csv`, `figures/surface_si1000.png`. `analysis.bootstrap_crossing` was added, with a test.
+- **Phase 5 row 3, PyMatching with SI1000 at a fitted p** (`scripts/google_heldout.py`, 151 s).
+  - **How p is fitted.** The plan says "at a fitted p" without saying fitted to what. The choice made, in line with the rest of Phase 5, uses no observable flips and is held out. For each half of each experiment, p is chosen so that Google's own `circuit_ideal.stim` with SI1000 added predicts the half's mean detection fraction (from the DEM, by bisection in ln p). PyMatching built from that circuit then decodes the other half. **Flagged for Sai.**
+  - **Fitted p:** 0.00406–0.00587, median 0.00538.
+  - **Mean ε:** 0.03768 (d = 3) and 0.03813 (d = 5). That beats uniform weights in 10 of 10 series and the dataset's noise-model DEM in 3 of 10.
+  - **Unchanged:** every earlier column of `google_heldout_experiments.csv`, every earlier ε, and `google_edge_weights.csv`.
+  - **Changed:** the earlier rows' bootstrap intervals moved by at most 9% of their width (median 4%), because the new row takes draws from the same seeded generator.
+
+### S3: multi-threaded `decode_batch`
+
+- **`UFDecoder.decode_batch(packed, threads=1)`.**
+  - `threads=1` (the default) is unchanged and single-threaded, so the Phase 3 timings keep their meaning. `0` means one thread per CPU.
+  - Built on rayon `par_chunks_exact` + `map_init`: each worker clones the decoder (`Decoder` now derives `Clone`), so `decode` stays allocation-free.
+  - The pool is built per call. The code is in `uf_py`; `uf_decoder` keeps no dependencies.
+- **Dependency:** `rayon` 1.12, in `uf_py` only, for the work-stealing thread pool.
+- **Tests:** threaded results equal single-threaded ones for 0, 2 and 4 threads; a negative count is rejected.
+- **Scaling** (`scripts/decode_threads.py`, 121 s, d = 9 surface code, 100,000 seeded shots, 3 repeats; predictions identical to single-threaded in every run):
+
+  | Threads | p = 0.001 | p = 0.01 |
+  |---|---|---|
+  | 2 | 1.98× | 1.98× |
+  | 4 | 3.95× | 3.94× |
+  | 8 | 6.95× | 7.48× |
+  | 16 | 8.19× | 8.89× |
+
+  The 7840HS has 8 cores and 16 hardware threads, so going past 8 adds little. Outputs: `results/decode_threads.csv`, `figures/decode_threads.png`.
+
+### S2: XZZX vs CSS under Z-biased noise
+
+- **`python/realqec/biased.py`.**
+  - Bias η = p_Z / (p_X + p_Y).
+  - The XZZX code is the CSS rotated code with H on the data qubits where (x + y)/2 is odd (one diagonal of every plaquette, which is tested).
+  - Z-biased noise on XZZX is therefore simulated exactly as the CSS circuit with p_X and p_Z swapped on that sublattice. Circuits come from Stim's verified CSS generators.
+  - Noise is on data qubits only (code capacity, one round).
+  - Both bases are run, and the combined failure is 1 − (1 − P_X)(1 − P_Z). A single basis would hide most of the CSS code's Z-error failures.
+- **Tests:** 5, including CSS = XZZX for unbiased noise, and decoded XZZX failing under half as often as CSS at η = 100, p = 0.15.
+- **Results** (`scripts/biased_xzzx.py`, 89 s; d = 3–9; 14 p from 0.03 to 0.49; up to 2 million shots and 20,000 errors per point). d = 7/9 crossing of the combined failure:
+
+  | η | CSS, PyMatching | XZZX, PyMatching | CSS, UF | XZZX, UF |
+  |---|---|---|---|---|
+  | 1 | 0.148 [0.143, 0.153] | 0.163 [0.159, 0.169] | 0.153 [0.148, 0.157] | 0.161 [0.157, 0.168] |
+  | 10 | 0.101 [0.098, 0.105] | 0.274 [0.265, 0.282] | 0.099 [0.096, 0.102] | 0.266 [0.256, 0.275] |
+  | 100 | 0.098 [0.096, 0.101] | 0.486 [0.452, 0.489] | 0.098 [0.095, 0.100] | none below 0.49 |
+
+  - At η = 100, XZZX sits at the top of the measurable range (every edge probability must stay below 0.5). 414 (PyMatching) and 909 (UF) of the 1,000 resamples found no crossing below 0.49, so that threshold is only "≥ about 0.45".
+  - Earlier runs with 2,000 errors per point and a grid ending at 0.45 could not resolve these crossings, which is why the limits were raised.
+  - Outputs: `results/biased_xzzx*.{csv,json}`, `figures/biased_xzzx.png`.
+
+### S1: Willow data — blocked on a decision
+
+- Zenodo 13273331, "Data for 'Quantum error correction below the surface code threshold'", Google Quantum AI, CC-BY-4.0, 2024-08-26, version 1.0.0. Read from <https://zenodo.org/api/records/13273331>.
+- Four archives, 112.5 GB in total:
+
+  | Archive | Size | MD5 |
+  |---|---|---|
+  | `google_105Q_surface_code_d3_d5_d7.zip` | 5.72 GB | `21fa6ad35b395d838ebcdbc92e364a12` |
+  | `google_72Q_surface_code_d3_d5_set2.zip` | 11.6 GB | |
+  | `google_72Q_surface_code_d3_d5_set1.zip` | 30.2 GB | |
+  | `google_72Q_repetition_code_d29.zip` | 65.0 GB | |
+
+- The smallest is over CLAUDE.md's 1 GB limit, so nothing was downloaded. Waiting for Sai's OK; the disk has 125 GB free.
+
+### Verification
+
+- `pytest`: 94 passed (23 new: 13 SI1000, 5 biased, 3 threading, 2 analysis).
+- `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test` (19 passed), `maturin develop`, `ruff check .`, `ruff format --check .`: passed.
