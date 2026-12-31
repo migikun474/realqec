@@ -488,3 +488,4 @@ None.
 ### Waiting on
 
 Sai's review of the numbers above. The plan's "done when" condition for this phase.
+- CI: both jobs passed on the push of this phase (run 52999882640), on Python 3.11.
