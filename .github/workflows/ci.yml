@@ -32,7 +32,7 @@ jobs:
         run: |
           python -m venv .venv
           . .venv/bin/activate
-          pip install maturin pytest ruff
-          maturin develop
+          pip install maturin
+          maturin develop --extras dev
           pytest
           ruff check .

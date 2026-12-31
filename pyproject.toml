@@ -9,10 +9,10 @@ readme = "README.md"
 requires-python = ">=3.11"
 authors = [{ name = "Amirishetty Sai Vignesh" }]
 dynamic = ["version"]
-dependencies = []
+dependencies = ["numpy>=2", "stim>=1.16", "sinter>=1.16", "pymatching>=2.4"]
 
 [project.optional-dependencies]
-dev = ["maturin>=1.7,<2", "pytest", "ruff"]
+dev = ["maturin>=1.7,<2", "pytest", "ruff", "matplotlib>=3.11"]
 
 [tool.maturin]
 manifest-path = "crates/uf_py/Cargo.toml"
@@ -28,3 +28,6 @@ line-length = 100
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["realqec"]
