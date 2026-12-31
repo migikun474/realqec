@@ -3,7 +3,14 @@ import math
 import numpy as np
 import pytest
 
-from realqec.analysis import crossing_point, per_round_error_rate
+from realqec.analysis import (
+    bootstrap_error_per_round,
+    crossing_point,
+    fit_error_per_round,
+    logical_error_after_rounds,
+    paired_difference_z,
+    per_round_error_rate,
+)
 
 
 def test_per_round_rate_inverts_the_shot_rate_formula() -> None:
@@ -37,3 +44,29 @@ def test_crossing_skips_points_with_no_errors() -> None:
     large = np.array([0.0, 0.1, 0.4])
     expected = math.exp(np.log(0.002) + (np.log(2) / np.log(2 * 4 / 3)) * np.log(2))
     assert crossing_point(log_p, small, large) == pytest.approx(expected)
+
+
+def test_fit_recovers_eps_from_exact_counts() -> None:
+    rounds = np.array([1, 3, 5, 9, 15, 25])
+    shots = np.full(rounds.shape, 10**9)
+    errors = np.round(shots * logical_error_after_rounds(0.02, rounds))
+    assert fit_error_per_round(rounds, errors, shots) == pytest.approx(0.02, rel=1e-6)
+
+
+def test_bootstrap_interval_covers_the_true_eps() -> None:
+    rng = np.random.default_rng(5)
+    rounds = np.array([1, 3, 5, 7, 9, 11, 13])
+    shots = np.full(rounds.shape, 50_000)
+    errors = rng.binomial(shots, logical_error_after_rounds(0.03, rounds))
+    low, high = bootstrap_error_per_round(rounds, errors, shots, 200, np.random.default_rng(6))
+    assert low < fit_error_per_round(rounds, errors, shots) < high
+    assert low < 0.03 < high
+    assert high - low < 0.002
+
+
+def test_paired_difference_z_counts_only_disagreements() -> None:
+    a = np.array([1, 1, 1, 0, 0, 1, 0, 0], dtype=bool)
+    b = np.array([1, 0, 0, 0, 1, 1, 0, 0], dtype=bool)
+    # a alone wrong on 2 shots, b alone wrong on 1: z = (2 - 1) / sqrt(3).
+    assert paired_difference_z(a, b) == pytest.approx(1 / math.sqrt(3))
+    assert paired_difference_z(a, a) == 0.0

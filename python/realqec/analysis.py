@@ -5,6 +5,7 @@ from dataclasses import dataclass
 import numpy as np
 import pymatching
 import stim
+from scipy.optimize import minimize_scalar
 
 from realqec.uf import UFDecoder
 
@@ -86,3 +87,63 @@ def crossing_point(log_p: np.ndarray, eps_small: np.ndarray, eps_large: np.ndarr
             t = -gap[i] / (gap[i + 1] - gap[i])
             return float(np.exp(log_p[i] + t * (log_p[i + 1] - log_p[i])))
     return None
+
+
+def logical_error_after_rounds(eps: float, rounds: np.ndarray) -> np.ndarray:
+    """P_L(r) = 1/2 (1 - (1 - 2 eps)^r): the chance that an odd number of r rounds failed."""
+    return 0.5 * (1 - (1 - 2 * eps) ** np.asarray(rounds, dtype=float))
+
+
+def fit_error_per_round(rounds: np.ndarray, errors: np.ndarray, shots: np.ndarray) -> float:
+    """Maximum-likelihood eps for P_L(r) = 1/2 (1 - (1 - 2 eps)^r).
+
+    Each experiment's error count is treated as Binomial(shots, P_L(rounds)), and the summed
+    log-likelihood is maximised over eps in (0, 1/2).
+    """
+    rounds, errors, shots = (np.asarray(a, dtype=float) for a in (rounds, errors, shots))
+
+    def negative_log_likelihood(eps: float) -> float:
+        p = np.clip(logical_error_after_rounds(eps, rounds), 1e-300, 1 - 1e-16)
+        return -float(np.sum(errors * np.log(p) + (shots - errors) * np.log1p(-p)))
+
+    result = minimize_scalar(
+        negative_log_likelihood,
+        bounds=(1e-12, 0.5 - 1e-12),
+        method="bounded",
+        options={"xatol": 1e-12},
+    )
+    return float(result.x)
+
+
+def bootstrap_error_per_round(
+    rounds: np.ndarray,
+    errors: np.ndarray,
+    shots: np.ndarray,
+    resamples: int,
+    rng: np.random.Generator,
+) -> tuple[float, float]:
+    """95% bootstrap interval for `fit_error_per_round`, resampling shots with replacement.
+
+    Resampling an experiment's shots with replacement and counting the errors among them gives
+    a count drawn from Binomial(shots, errors / shots), so each resample draws that directly.
+    """
+    shots = np.asarray(shots)
+    rate = np.asarray(errors) / shots
+    fits = [fit_error_per_round(rounds, rng.binomial(shots, rate), shots) for _ in range(resamples)]
+    low, high = np.percentile(fits, [2.5, 97.5])
+    return float(low), float(high)
+
+
+def paired_difference_z(wrong_a: np.ndarray, wrong_b: np.ndarray) -> float:
+    """McNemar z-score for two decoders judged on the same shots.
+
+    Only shots where exactly one decoder is wrong carry information: with `only_a` and `only_b`
+    such shots, z = (only_a - only_b) / sqrt(only_a + only_b). |z| below 2 means the
+    difference in error counts is within statistical error. Returns 0 if they never disagree.
+    """
+    wrong_a, wrong_b = np.asarray(wrong_a, dtype=bool), np.asarray(wrong_b, dtype=bool)
+    only_a = int(np.count_nonzero(wrong_a & ~wrong_b))
+    only_b = int(np.count_nonzero(wrong_b & ~wrong_a))
+    if only_a + only_b == 0:
+        return 0.0
+    return (only_a - only_b) / float(np.sqrt(only_a + only_b))
