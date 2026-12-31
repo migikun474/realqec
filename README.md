@@ -2,7 +2,11 @@
 
 A Union-Find decoder for quantum error correction, written in Rust with Python bindings. It is benchmarked under simulated noise models of increasing realism and then used to decode Google's published surface-code hardware data, including with edge weights learned from that data.
 
-**Status:** Phase 0 (scaffold). See [`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md) for the plan and [`IMPLEMENTATION_LOG.md`](IMPLEMENTATION_LOG.md) for progress.
+**Status:** Phase 1 complete (repetition code, simulated).
+
+![Repetition-code logical error rate vs p](figures/rep_code_threshold.png)
+
+See [`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md) for the plan and [`IMPLEMENTATION_LOG.md`](IMPLEMENTATION_LOG.md) for progress.
 
 ## Quick start
 
@@ -11,8 +15,8 @@ Requires a stable Rust toolchain and Python 3.11 or newer.
 ```bash
 python -m venv .venv
 source .venv/bin/activate
-pip install maturin pytest ruff
-maturin develop
+pip install maturin
+maturin develop --extras dev
 python -c "import realqec; print(realqec.__version__)"
 ```
 
