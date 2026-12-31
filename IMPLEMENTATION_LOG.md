@@ -10,7 +10,7 @@ The source of truth for what is done. One entry per phase.
 | 3. Surface code benchmarks | Complete except SI1000 (deferred until ftqasm Phase 5) |
 | 4. Real data: loading and baseline | Complete (2026-12-31) |
 | 5. Learned edge weights and held-out comparison | Complete except the SI1000 row (2026-12-31) |
-| 6. Research note and polish | Built; waiting for Sai to approve the report |
+| 6. Research note and polish | Complete (2027-01-01) |
 
 ## Phase 0: Scaffold — Complete (2026-12-31)
 
@@ -490,7 +490,7 @@ None.
 Sai reviewed and approved the numbers above on 2026-12-31. Row 3 (SI1000) stays open until `ftqasm` Phase 5.
 - CI: both jobs passed on the push of this phase (run 52999882640), on Python 3.11.
 
-## Phase 6: Research note and polish — Waiting for Sai's approval of the report (2026-12-31 to 2027-01-01)
+## Phase 6: Research note and polish — Complete (2027-01-01)
 
 Sai approved the Phase 5 numbers on 2026-12-31, so Phase 5 is marked complete, except the SI1000 row.
 
@@ -550,7 +550,13 @@ None.
 
 - `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test` (19 passed), `maturin develop`, `pytest` (71 passed), `ruff check .`: passed.
 
-### Waiting on
+### Review
 
-Sai's approval of `docs/report.md`, which is the plan's "done when" condition for this phase.
+Sai approved `docs/report.md` on 2027-01-01.
+
+### Still open across the project
+
+- SI1000: the Phase 3 benchmarks and Phase 5 row 3 wait on `ftqasm` Phase 5.
+- No licence file yet (Sai's choice).
+- Stretch phases S1–S3 are only started if Sai asks.
 - CI: both jobs passed on the push of this phase (run 53033004948), on Python 3.11.
