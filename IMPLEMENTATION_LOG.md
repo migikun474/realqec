@@ -181,3 +181,4 @@ CI: both jobs passed on the first push to `main` (run 52985487585). That run war
   - phenomenological: 0.996–1.154 (37 points; worst d = 7, p = 0.027: 30 vs 26)
   - circuit level: 0.871–1.103 (39 points)
 - `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `maturin develop`, `ruff check .`: passed.
+- CI: both jobs passed on the push of this phase (run 52992007794), on Python 3.11.
