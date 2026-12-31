@@ -338,7 +338,7 @@ None. The download script uses only the standard library.
 
 ### Dependencies added
 
-- `scipy` (≥ 1.18; 1.18.1 installed) as a declared runtime dependency, for the maximum-likelihood fit. It was already installed through `sinter`; it is now declared because `analysis.py` imports it directly. It is listed in the plan's Tooling section.
+- `scipy` (≥ 1.11; 1.18.1 installed locally) as a declared runtime dependency, for the maximum-likelihood fit. The first push pinned `scipy>=1.18`, which needs Python ≥ 3.12; CI on Python 3.11 failed to install it (run 52996965379), which caught the bad pin, so the floor was lowered to 1.11. It was already installed through `sinter`; it is now declared because `analysis.py` imports it directly. It is listed in the plan's Tooling section.
 
 ### Key decisions
 
