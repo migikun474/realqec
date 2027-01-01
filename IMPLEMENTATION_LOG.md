@@ -741,3 +741,45 @@ Sai OK'd downloading the 5.7 GB archive ("Willow the data vro").
   - MWPM with the SI1000 prior never beats Google's correlated matching with the same prior (0 of 28).
 - `pytest`: 99 passed. `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test` (19), `ruff check .`, `ruff format --check .`: passed.
 - CI: both jobs passed on the push of S1 (run 53056111175), on Python 3.11.
+
+## Union-Find speed: profile and a first fix — 2027-01-01
+
+Sai said "continue" after everything in the plan was complete. The report's first next step was chosen: UF is slower than PyMatching.
+
+### Profile
+
+An instrumented copy of the decoder (scratchpad only, not committed) timed each phase of `decode` on 20,000 shots per case:
+
+| Case | Defects per shot | Rounds per shot | Frontier nodes per shot | Edge visits per shot | Time share |
+|---|---|---|---|---|---|
+| d = 9, p = 0.001 | 11.9 | 5.6 | 42 | 402 | step 34%, grow 28%, peel 11% |
+| d = 9, p = 0.01 | 102.8 | 44.7 | 1,684 | 16,674 | step 46%, grow 41%, peel 4% |
+| d = 5, p = 0.01 | 15.4 | 10.8 | 95 | 773 | step 37%, grow 33% |
+
+Frontier nodes and edge visits are counted in the step-finding walk only.
+
+### Fix
+
+`smallest_step` now records each edge leaving an active cluster (once per active end) in a new preallocated buffer, `growing` (capacity 2 × edges). `grow_active_clusters` replays that buffer instead of walking the frontiers again and calling `find` on every edge. The buffer holds the same edges in the same order, so the algorithm is unchanged. The work-list capacity test now includes `growing`.
+
+### Verification
+
+- **Identical predictions:** in 10 of 10 reference problems (250,000 shots in total), against predictions saved from the previous build before the change:
+  - the surface code at d = 3–9 under uniform noise;
+  - the surface code at d = 7 under SI1000;
+  - the repetition code under three noise models;
+  - a Google 2023 experiment;
+  - a Willow d = 7 experiment.
+
+  So no committed UF result changes.
+- **Speed:** `scripts/decode_timing.py` was rerun on an idle machine. UF is 1.05–1.24× faster than before. UF ÷ PyMatching per round now ranges from 0.97 (d = 3, p = 0.001) to 2.73 (d = 9, p = 0.01); it was 1.04–3.45.
+- **Threads:** `scripts/decode_threads.py` was rerun with the faster decoder:
+
+  | Threads | p = 0.001 | p = 0.01 |
+  |---|---|---|
+  | 8 | 5.72× | 7.16× |
+  | 16 | 7.20× | 8.47× |
+
+  The committed results and figures were updated, and the report and learning notes now use the new numbers.
+- **Not done:** event-driven growth (an indexed priority queue of edge completion times, updating only changed clusters). It could remove most of the remaining cost, but it can change tie-breaking between equally good corrections, so every seeded UF result (including the 76-minute Willow run) would need regenerating. It is listed as the next step.
+- `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test` (19), `maturin develop`, `pytest` (99), `ruff check .`: passed.

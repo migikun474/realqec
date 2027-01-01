@@ -13,7 +13,7 @@ How much do edge weights learned from a device's own syndrome data help a fast, 
   - within 1.21 on the simulated surface code under uniform noise, where its threshold is 1.04% against PyMatching's 1.10%;
   - under SI1000 noise, 0.61% against 0.66%.
 
-  It is 1.0–3.5× *slower* than PyMatching on this machine, which is unexpected for Union-Find. The likely cause is our implementation, and it is unconfirmed.
+  It is up to 2.7× *slower* than PyMatching on this machine, which is unexpected for Union-Find. Profiling shows why: about 45 growth rounds per shot at d = 9, p = 0.01, each rescanning every active cluster's frontier. Removing a second, redundant walk per round made it 1.05–1.24× faster, with identical predictions.
 - **On Google's 2023 data**, our PyMatching run reproduces the dataset's own PyMatching predictions within statistical error.
 - **Learned weights matter more than the choice of decoder.** Held-out learned weights cut UF's logical error per round by 13% at d = 3 compared with uniform weights; switching decoder at fixed weights changes it by 2–6%. Our own p_ij weights beat the dataset's noise-model weights at d = 3 (6 of 8 series) but not at d = 5. Google's own learned weights, shipped with the dataset, are the best for both decoders in all 10 series.
 
@@ -92,8 +92,8 @@ Per round, UF ÷ PyMatching was 0.91–1.25 at points with at least 100 PyMatchi
 
 | p | d = 3, UF / MWPM | d = 9, UF / MWPM | Ratio at d = 9 |
 |---|---|---|---|
-| 0.001 | 0.015 / 0.014 | 0.546 / 0.266 | 2.05 |
-| 0.01 | 0.196 / 0.137 | 18.45 / 5.35 | 3.45 |
+| 0.001 | 0.014 / 0.015 | 0.494 / 0.253 | 1.95 |
+| 0.01 | 0.179 / 0.135 | 15.26 / 5.58 | 2.73 |
 
 *Source: `scripts/decode_timing.py`; `results/decode_timing.csv`; `figures/decode_timing.png`.*
 
@@ -141,10 +141,10 @@ Across the 10 series:
 
 | Threads | p = 0.001 | p = 0.01 |
 |---|---|---|
-| 2 | 1.98× | 1.98× |
-| 4 | 3.95× | 3.94× |
-| 8 | 6.95× | 7.48× |
-| 16 | 8.19× | 8.89× |
+| 2 | 1.96× | 1.95× |
+| 4 | 3.87× | 3.96× |
+| 8 | 5.72× | 7.16× |
+| 16 | 7.20× | 8.47× |
 
 This machine has 8 cores and 16 hardware threads, which explains the small gain from 8 to 16. With 8 threads, UF is faster than single-threaded PyMatching, though PyMatching can be parallelised the same way. *Source: `scripts/decode_threads.py`; `results/decode_threads.csv`; `figures/decode_threads.png`.*
 
@@ -234,7 +234,11 @@ On Google's 2023 surface-code data (130 experiments, d = 3 and 5), we decode the
   - Our CX-to-CZ rewrite isn't optimised, so simulated SI1000 thresholds are probably lower than for circuits designed for CZ.
   - The plan doesn't say what "fitted p" is fitted to. We chose the mean detection fraction, held out.
   - We implement SI1000 ourselves rather than using `ftqasm`'s, because `ftqasm` is private. The rates agree with both the paper and `ftqasm`.
-- **Union-Find is slower than PyMatching** in our implementation, up to 3.5× at d = 9. We guess this is because each growth round rescans every active cluster's frontier, but we have not checked.
+- **Union-Find is slower than PyMatching** in our implementation, up to 2.7× at d = 9, p = 0.01.
+  - Profiling confirms the cause: each shot needs a growth round per growth event (about 45 at d = 9, p = 0.01), and each round rescans every active cluster's frontier.
+  - Finding the step and growing took 87% of the time.
+  - Recording the edges during the first walk and replaying them in the second removed one walk per round. That gave 1.05–1.24×, with predictions identical on 250,000 test shots.
+  - Removing the remaining rescans needs event-driven growth. That can change tie-breaking, so every seeded UF result would have to be regenerated.
 - **The ε model has one parameter.** Fitting single experiments gives ε rising from about 0.008 at r = 1 to about 0.04 at r ≥ 13 (d = 5, Z basis), so one ε per series is an approximation. An offset term, or leaving out early rounds, would change the values.
 - **Intervals are too narrow for learned weights.** They resample the decoded shots but leave out the uncertainty of estimating the weights.
 - **Our p_ij is the plain published estimator,** with no smoothing. Google reports using a refined procedure for boundary edges that it does not describe.
@@ -248,7 +252,7 @@ On Google's 2023 surface-code data (130 experiments, d = 3 and 5), we decode the
 
 ## Next steps
 
-1. Profile Union-Find: count growth rounds per shot, then try uniform half-edge growth or an event queue. The goal is to make it faster than PyMatching, as the algorithm promises.
+1. Event-driven Union-Find growth: keep each frontier edge's completion time in an indexed priority queue, and update only the clusters that changed in a round. The profile says this is where the remaining time goes.
 2. Make the p_ij estimate less noisy: pool round counts of the same patch, regularise towards the noise model, and estimate per-edge uncertainty, which arXiv 2609.04557 also names as future work.
 3. Fit ε with an offset term and compare it with the paper's own fitting method, after reading the paper.
 4. Correlated decoding: Willow shows Λ ≈ 1.5 for plain matching against ≈ 1.9 for correlated matching. A correlated re-weighting step (as in Fowler, arXiv:1310.0863) on top of UF is the biggest available gain.

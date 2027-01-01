@@ -144,7 +144,7 @@ On these repetition-code circuits, Union-Find is almost as accurate as PyMatchin
 
 **What this phase does.** It moves from the repetition code to the surface code, the code real hardware uses, under uniform circuit-level noise. It measures three things for both decoders: the logical error per round, the threshold, and the decode time. The Union-Find decoder now plugs into `sinter` like any built-in decoder (`realqec.sinter_adapter`).
 
-**The one idea to explain in an interview.** The surface code is two repetition codes woven together, one against bit flips and one against phase flips. Below threshold, every step up in distance divides the logical error rate. Our Union-Find decoder reaches about the same threshold as PyMatching, 1.04% against 1.10% here, and stays within about 1.2× of its accuracy. But it is 1.0–3.5× slower on this machine, even though Union-Find is meant to be the fast one. The implementation matters as much as the algorithm.
+**The one idea to explain in an interview.** The surface code is two repetition codes woven together, one against bit flips and one against phase flips. Below threshold, every step up in distance divides the logical error rate. Our Union-Find decoder reaches about the same threshold as PyMatching, 1.04% against 1.10% here, and stays within about 1.2× of its accuracy. But it is up to 2.7× slower on this machine, even though Union-Find is meant to be the fast one. The implementation matters as much as the algorithm.
 
 ### Repetition code vs surface code
 
@@ -198,7 +198,7 @@ The crossing points move to lower p as d grows (PyMatching: 1.22%, 1.18%, 1.10% 
 
 *Produced by `scripts/decode_timing.py`: single-threaded, after a warm-up, 20,000 shots timed three times.*
 
-Our Union-Find takes longer than PyMatching everywhere, and the gap grows with d and p, up to 3.5× at d = 9, p = 0.01. One reasonable guess, *not yet checked*: our "smallest step" growth runs one round per growth event and rescans every active cluster's frontier each round. With many defects, that is many rounds times many frontier nodes. PyMatching's sparse blossom is heavily optimised.
+Our Union-Find takes longer than PyMatching almost everywhere, and the gap grows with d and p: up to 2.7× at d = 9, p = 0.01 (3.5× before the fix below). An instrumented copy of the decoder shows why. A shot there has about 103 defects and needs about 45 growth rounds, and each round walks every active cluster's frontier twice: once to find the smallest step, once to grow. Those two walks took 87% of the time. Now the first walk records the edges and the second replays them, which made it 1.05–1.24× faster with identical results. The rest of the cost is rescanning unchanged clusters every round; an event-driven version would fix that.
 
 ## §4 Real hardware data: loading and a PyMatching baseline
 
@@ -336,7 +336,7 @@ The XZZX version spreads the dominant error over both check types.
 
 ### Threads
 
-Each thread gets its own copy of the decoder and a share of the shots. The shots are independent, so the answers can't change, only how fast they arrive. On this 8-core laptop, 8 threads are about 7.5× faster than one. 16 threads give only about 9×, because two hardware threads share each core.
+Each thread gets its own copy of the decoder and a share of the shots. The shots are independent, so the answers can't change, only how fast they arrive. On this 8-core laptop, 8 threads are about 7× faster than one at p = 0.01. 16 threads give only about 8.5×, because two hardware threads share each core.
 
 ## §8 Willow: the same questions on Google's newest chip
 
