@@ -76,6 +76,9 @@ pub struct Decoder {
     active_roots: Vec<usize>,
     next_roots: Vec<usize>,
     queued: Vec<bool>,
+    /// Edges leaving an active cluster this round, once per active end, recorded while the
+    /// smallest step is found so that growing them needs no second walk over the frontiers.
+    growing: Vec<usize>,
     /// Edges that became fully grown this round.
     fused: Vec<usize>,
     /// Peeling: the tree edge from each node to its parent.
@@ -167,6 +170,7 @@ impl Decoder {
             active_roots: Vec::with_capacity(num_nodes),
             next_roots: Vec::with_capacity(num_nodes),
             queued: vec![false; num_nodes],
+            growing: Vec::with_capacity(2 * num_edges),
             fused: Vec::with_capacity(2 * num_edges),
             tree_edge: vec![NO_EDGE; num_nodes],
             visited: vec![false; num_nodes],
@@ -263,9 +267,11 @@ impl Decoder {
     ///
     /// Weights are integers, so an edge with `remaining` growth left that grows from both ends
     /// needs `ceil(remaining / 2)`. This also drops frontier nodes whose edges all lie inside
-    /// their cluster; clusters only grow, so such nodes never matter again.
+    /// their cluster; clusters only grow, so such nodes never matter again. Every edge it
+    /// examines is recorded in `growing` for `grow_active_clusters`.
     fn smallest_step(&mut self) -> Option<u32> {
         let mut best: Option<u32> = None;
+        self.growing.clear();
         for i in 0..self.active_roots.len() {
             let root = self.active_roots[i];
             let mut previous = NO_NODE;
@@ -283,6 +289,7 @@ impl Decoder {
                     let rate = if self.is_active(other_root) { 2 } else { 1 };
                     let step = (self.edges[e].weight - self.growth[e]).div_ceil(rate);
                     best = Some(best.map_or(step, |b| b.min(step)));
+                    self.growing.push(e);
                 }
                 if leaves_cluster {
                     previous = x;
@@ -313,27 +320,19 @@ impl Decoder {
     /// Grow every edge leaving an active cluster by `step` from that cluster's side, and queue
     /// edges that become fully grown. Cluster membership does not change until `fuse`.
     fn grow_active_clusters(&mut self, step: u32) {
-        for i in 0..self.active_roots.len() {
-            let root = self.active_roots[i];
-            let mut x = self.frontier_head[root];
-            while x != NO_NODE {
-                for k in self.adj_start[x]..self.adj_start[x + 1] {
-                    let e = self.adj[k];
-                    if find(&mut self.parent, self.edges[e].other(x)) == root {
-                        continue;
-                    }
-                    if self.growth[e] == 0 {
-                        self.touched_edges.push(e);
-                    }
-                    let weight = self.edges[e].weight;
-                    self.growth[e] = (self.growth[e] + step).min(weight);
-                    if self.growth[e] == weight {
-                        // An edge between two active clusters can be queued twice; `fuse`
-                        // skips the second one.
-                        self.fused.push(e);
-                    }
-                }
-                x = self.frontier_next[x];
+        // `smallest_step` recorded each edge leaving an active cluster, once per active end,
+        // in frontier order; cluster membership has not changed since.
+        for i in 0..self.growing.len() {
+            let e = self.growing[i];
+            if self.growth[e] == 0 {
+                self.touched_edges.push(e);
+            }
+            let weight = self.edges[e].weight;
+            self.growth[e] = (self.growth[e] + step).min(weight);
+            if self.growth[e] == weight {
+                // An edge between two active clusters can be queued twice; `fuse` skips the
+                // second one.
+                self.fused.push(e);
             }
         }
     }
@@ -452,6 +451,7 @@ impl Decoder {
         self.touched_nodes.clear();
         self.touched_edges.clear();
         self.active_roots.clear();
+        self.growing.clear();
         self.order.clear();
     }
 }
@@ -541,8 +541,9 @@ mod tests {
 
     /// The capacity of every growable work list. A `Vec` that had to grow would have a new,
     /// larger capacity, so unchanged capacities mean `decode` did not reallocate them.
-    fn capacities(decoder: &Decoder) -> [usize; 6] {
+    fn capacities(decoder: &Decoder) -> [usize; 7] {
         [
+            decoder.growing.capacity(),
             decoder.touched_nodes.capacity(),
             decoder.touched_edges.capacity(),
             decoder.active_roots.capacity(),
