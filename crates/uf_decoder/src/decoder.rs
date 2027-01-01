@@ -16,6 +16,15 @@
 //!    can absorb a leftover defect. The decoder returns the XOR of the correction edges'
 //!    observable masks.
 //!
+//! Growth is event-driven. Each edge stores its growth at some time, the time, and its *rate*:
+//! how many of its ends are in active clusters (0, 1 or 2). Its growth at any later time follows
+//! from those, and its completion time (when the growth reaches the weight) sits in an indexed
+//! min-heap. A round jumps to the earliest completion time and fuses every edge completing then,
+//! exactly as the round-by-round description above. Rates are then updated only where they can
+//! have changed: at the nodes of the smaller side of each merge, and across the whole frontier of
+//! a cluster whose active or inactive status flipped. Clusters that did not change are not
+//! rescanned.
+//!
 //! All working memory lives in the [`Decoder`], sized in [`Decoder::new`] for the largest
 //! syndrome, and is reset after each call by touching only the entries that call changed. So
 //! `decode` never allocates.
@@ -37,6 +46,8 @@ pub struct Edge {
 const NO_EDGE: usize = usize::MAX;
 /// Marks the end of a frontier list, or an empty one.
 const NO_NODE: usize = usize::MAX;
+/// Marks an edge that is not in the heap.
+const NOT_QUEUED: usize = usize::MAX;
 
 /// A weighted Union-Find decoder over a fixed matching graph.
 ///
@@ -63,24 +74,37 @@ pub struct Decoder {
     frontier_head: Vec<usize>,
     frontier_tail: Vec<usize>,
     frontier_next: Vec<usize>,
-    /// How far each edge has grown, from 0 up to its weight.
+
+    // Edge growth. An edge's growth at time `t >= grown_at[e]` is
+    // `min(weight, growth[e] + rate[e] * (t - grown_at[e]))`.
     growth: Vec<u32>,
+    grown_at: Vec<u64>,
+    /// How many of the edge's ends are in active clusters; 0 for edges inside one cluster.
+    rate: Vec<u8>,
+    /// Min-heap of (completion time, edge) for edges with a nonzero rate.
+    heap: Vec<(u64, usize)>,
+    /// Each edge's index in `heap`, or `NOT_QUEUED`.
+    heap_pos: Vec<usize>,
+    /// The current time of the growth stage.
+    now: u64,
 
     // Per-call scratch, reset by `reset`.
     /// The defects still unmatched during peeling.
     syndrome: Vec<bool>,
     touched: Vec<bool>,
     touched_nodes: Vec<usize>,
+    edge_touched: Vec<bool>,
     touched_edges: Vec<usize>,
-    /// Roots of the active clusters (possibly stale until refreshed by `refresh_active_roots`).
-    active_roots: Vec<usize>,
-    next_roots: Vec<usize>,
-    queued: Vec<bool>,
-    /// Edges leaving an active cluster this round, once per active end, recorded while the
-    /// smallest step is found so that growing them needs no second walk over the frontiers.
-    growing: Vec<usize>,
     /// Edges that became fully grown this round.
     fused: Vec<usize>,
+    /// The roots, at the start of this round, of every cluster that merges in it.
+    round_roots: Vec<usize>,
+    /// Whether each of `round_roots` was active at the start of the round.
+    start_active: Vec<bool>,
+    queued: Vec<bool>,
+    /// Nodes whose edges need new rates this round (the smaller side of each merge).
+    rescan: Vec<usize>,
+    rescan_marked: Vec<bool>,
     /// Peeling: the tree edge from each node to its parent.
     tree_edge: Vec<usize>,
     visited: Vec<bool>,
@@ -146,10 +170,9 @@ impl Decoder {
         let mut has_boundary = vec![false; num_nodes];
         has_boundary[num_detectors] = true;
         // Every work list is sized here for its largest possible length, so `decode` never
-        // needs to grow one:
-        // - each node is touched, and each root is queued or put in BFS order, at most once;
-        // - each edge is touched at most once per call, and queued as fused at most twice per
-        //   round (once from each end).
+        // needs to grow one: each node is touched, recorded as a round root, queued for a
+        // rescan or put in BFS order at most once; each edge is touched, in the heap, or fused
+        // at most once.
         Self {
             num_detectors,
             edges,
@@ -163,15 +186,22 @@ impl Decoder {
             frontier_tail: vec![NO_NODE; num_nodes],
             frontier_next: vec![NO_NODE; num_nodes],
             growth: vec![0; num_edges],
+            grown_at: vec![0; num_edges],
+            rate: vec![0; num_edges],
+            heap: Vec::with_capacity(num_edges),
+            heap_pos: vec![NOT_QUEUED; num_edges],
+            now: 0,
             syndrome: vec![false; num_nodes],
             touched: vec![false; num_nodes],
             touched_nodes: Vec::with_capacity(num_nodes),
+            edge_touched: vec![false; num_edges],
             touched_edges: Vec::with_capacity(num_edges),
-            active_roots: Vec::with_capacity(num_nodes),
-            next_roots: Vec::with_capacity(num_nodes),
+            fused: Vec::with_capacity(num_edges),
+            round_roots: Vec::with_capacity(num_nodes),
+            start_active: vec![false; num_nodes],
             queued: vec![false; num_nodes],
-            growing: Vec::with_capacity(2 * num_edges),
-            fused: Vec::with_capacity(2 * num_edges),
+            rescan: Vec::with_capacity(num_nodes),
+            rescan_marked: vec![false; num_nodes],
             tree_edge: vec![NO_EDGE; num_nodes],
             visited: vec![false; num_nodes],
             order: Vec::with_capacity(num_nodes),
@@ -199,12 +229,13 @@ impl Decoder {
                 "defect {d} is out of range for {} detectors",
                 self.num_detectors
             );
-            if !self.touched[d] {
-                self.active_roots.push(d);
-            }
             self.touch(d);
             self.syndrome[d] ^= true;
             self.odd[d] ^= true;
+        }
+        for i in 0..self.touched_nodes.len() {
+            let x = self.touched_nodes[i];
+            self.update_rates_at(x);
         }
         self.grow();
         let correction = self.peel();
@@ -230,76 +261,175 @@ impl Decoder {
         }
     }
 
-    /// Stage 1: grow active clusters until none is left.
+    /// Stage 1: fuse edges in order of completion time until no cluster is active.
     fn grow(&mut self) {
-        loop {
-            self.refresh_active_roots();
-            if self.active_roots.is_empty() {
-                return;
+        while let Some(&(time, _)) = self.heap.first() {
+            self.now = time;
+            while let Some(&(t, e)) = self.heap.first() {
+                if t != time {
+                    break;
+                }
+                self.heap_remove(e);
+                self.growth[e] = self.edges[e].weight;
+                self.grown_at[e] = time;
+                self.rate[e] = 0;
+                self.fused.push(e);
             }
-            let Some(step) = self.smallest_step() else {
-                // No active cluster has an edge left to grow along.
-                return;
-            };
-            self.grow_active_clusters(step);
             self.fuse();
         }
     }
 
-    /// Replace `active_roots` with the distinct current roots of the clusters that are still
-    /// active. Merges only ever remove active clusters, so no new ones need adding.
-    fn refresh_active_roots(&mut self) {
-        self.next_roots.clear();
-        for i in 0..self.active_roots.len() {
-            let root = find(&mut self.parent, self.active_roots[i]);
-            if self.is_active(root) && !self.queued[root] {
-                self.queued[root] = true;
-                self.next_roots.push(root);
+    /// Merge the clusters at the ends of this round's fully grown edges, then give new rates
+    /// to every edge whose rate can have changed.
+    fn fuse(&mut self) {
+        for i in 0..self.fused.len() {
+            let Edge { u, v, .. } = self.edges[self.fused[i]];
+            for x in [u, v] {
+                self.touch(x);
+                let root = find(&mut self.parent, x);
+                if !self.queued[root] {
+                    self.queued[root] = true;
+                    self.start_active[root] = self.is_active(root);
+                    self.round_roots.push(root);
+                }
             }
         }
-        for &root in &self.next_roots {
-            self.queued[root] = false;
+        for i in 0..self.fused.len() {
+            let Edge { u, v, .. } = self.edges[self.fused[i]];
+            let root_u = find(&mut self.parent, u);
+            let root_v = find(&mut self.parent, v);
+            if root_u != root_v {
+                self.union(root_u, root_v);
+            }
         }
-        std::mem::swap(&mut self.active_roots, &mut self.next_roots);
+        self.fused.clear();
+
+        // A surviving root whose status flipped changes the rate of every edge leaving it.
+        for i in 0..self.round_roots.len() {
+            let root = self.round_roots[i];
+            if find(&mut self.parent, root) == root
+                && self.is_active(root) != self.start_active[root]
+            {
+                self.update_rates_of_cluster(root);
+            }
+        }
+        // Otherwise only the absorbed nodes' edges can change: to internal, or to a new rate.
+        for i in 0..self.rescan.len() {
+            let x = self.rescan[i];
+            self.rescan_marked[x] = false;
+            self.update_rates_at(x);
+        }
+        self.rescan.clear();
+        for i in 0..self.round_roots.len() {
+            self.queued[self.round_roots[i]] = false;
+        }
+        self.round_roots.clear();
     }
 
-    /// The smallest growth step that fully grows at least one edge leaving an active cluster.
-    ///
-    /// Weights are integers, so an edge with `remaining` growth left that grows from both ends
-    /// needs `ceil(remaining / 2)`. This also drops frontier nodes whose edges all lie inside
-    /// their cluster; clusters only grow, so such nodes never matter again. Every edge it
-    /// examines is recorded in `growing` for `grow_active_clusters`.
-    fn smallest_step(&mut self) -> Option<u32> {
-        let mut best: Option<u32> = None;
-        self.growing.clear();
-        for i in 0..self.active_roots.len() {
-            let root = self.active_roots[i];
-            let mut previous = NO_NODE;
-            let mut x = self.frontier_head[root];
-            while x != NO_NODE {
-                let next = self.frontier_next[x];
-                let mut leaves_cluster = false;
-                for k in self.adj_start[x]..self.adj_start[x + 1] {
-                    let e = self.adj[k];
-                    let other_root = find(&mut self.parent, self.edges[e].other(x));
-                    if other_root == root {
-                        continue;
-                    }
-                    leaves_cluster = true;
-                    let rate = if self.is_active(other_root) { 2 } else { 1 };
-                    let step = (self.edges[e].weight - self.growth[e]).div_ceil(rate);
-                    best = Some(best.map_or(step, |b| b.min(step)));
-                    self.growing.push(e);
-                }
-                if leaves_cluster {
-                    previous = x;
-                } else {
-                    self.unlink_from_frontier(root, previous, x);
-                }
-                x = next;
+    /// Union by size of two distinct roots. The smaller side's frontier nodes are queued for
+    /// a rescan before its frontier is appended to the bigger one's.
+    fn union(&mut self, a: usize, b: usize) {
+        let (big, small) = if self.size[a] >= self.size[b] {
+            (a, b)
+        } else {
+            (b, a)
+        };
+        let mut x = self.frontier_head[small];
+        while x != NO_NODE {
+            if !self.rescan_marked[x] {
+                self.rescan_marked[x] = true;
+                self.rescan.push(x);
+            }
+            x = self.frontier_next[x];
+        }
+        self.parent[small] = big;
+        self.size[big] += self.size[small];
+        self.odd[big] ^= self.odd[small];
+        self.has_boundary[big] |= self.has_boundary[small];
+        let (head, tail) = (self.frontier_head[small], self.frontier_tail[small]);
+        if head != NO_NODE {
+            if self.frontier_head[big] == NO_NODE {
+                self.frontier_head[big] = head;
+            } else {
+                self.frontier_next[self.frontier_tail[big]] = head;
+            }
+            self.frontier_tail[big] = tail;
+        }
+        self.frontier_head[small] = NO_NODE;
+        self.frontier_tail[small] = NO_NODE;
+    }
+
+    /// Give new rates to every edge at the frontier nodes of cluster `root`, dropping frontier
+    /// nodes whose edges all lie inside the cluster (clusters only grow, so such nodes never
+    /// matter again).
+    fn update_rates_of_cluster(&mut self, root: usize) {
+        let mut previous = NO_NODE;
+        let mut x = self.frontier_head[root];
+        while x != NO_NODE {
+            let next = self.frontier_next[x];
+            if self.update_rates_at(x) {
+                previous = x;
+            } else {
+                self.unlink_from_frontier(root, previous, x);
+            }
+            x = next;
+        }
+    }
+
+    /// Give each edge at node `x` the rate its ends' clusters imply now. Returns whether any of
+    /// them leaves `x`'s cluster.
+    fn update_rates_at(&mut self, x: usize) -> bool {
+        let root = find(&mut self.parent, x);
+        let active = self.is_active(root) as u8;
+        let mut leaves_cluster = false;
+        for k in self.adj_start[x]..self.adj_start[x + 1] {
+            let e = self.adj[k];
+            let other_root = find(&mut self.parent, self.edges[e].other(x));
+            let rate = if other_root == root {
+                0
+            } else {
+                leaves_cluster = true;
+                active + self.is_active(other_root) as u8
+            };
+            self.set_rate(e, rate);
+        }
+        leaves_cluster
+    }
+
+    /// Change edge `e`'s rate from the current time on, and update its completion time.
+    fn set_rate(&mut self, e: usize, rate: u8) {
+        if rate == self.rate[e] {
+            return;
+        }
+        let weight = self.edges[e].weight;
+        // Record the growth reached so far at the old rate.
+        let grown = self.growth[e] as u64 + self.rate[e] as u64 * (self.now - self.grown_at[e]);
+        self.growth[e] = grown.min(weight as u64) as u32;
+        self.grown_at[e] = self.now;
+        self.rate[e] = rate;
+        if rate == 0 {
+            self.heap_remove(e);
+            return;
+        }
+        if !self.edge_touched[e] {
+            self.edge_touched[e] = true;
+            self.touched_edges.push(e);
+        }
+        let done = self.now + ((weight - self.growth[e]) as u64).div_ceil(rate as u64);
+        if self.heap_pos[e] == NOT_QUEUED {
+            self.heap_pos[e] = self.heap.len();
+            self.heap.push((done, e));
+            self.sift_up(self.heap.len() - 1);
+        } else {
+            let i = self.heap_pos[e];
+            let before = self.heap[i].0;
+            self.heap[i].0 = done;
+            if done < before {
+                self.sift_up(i);
+            } else {
+                self.sift_down(i);
             }
         }
-        best
     }
 
     /// Remove `x`, which follows `previous` (or is the head, if `previous` is `NO_NODE`), from
@@ -317,64 +447,60 @@ impl Decoder {
         self.frontier_next[x] = NO_NODE;
     }
 
-    /// Grow every edge leaving an active cluster by `step` from that cluster's side, and queue
-    /// edges that become fully grown. Cluster membership does not change until `fuse`.
-    fn grow_active_clusters(&mut self, step: u32) {
-        // `smallest_step` recorded each edge leaving an active cluster, once per active end,
-        // in frontier order; cluster membership has not changed since.
-        for i in 0..self.growing.len() {
-            let e = self.growing[i];
-            if self.growth[e] == 0 {
-                self.touched_edges.push(e);
-            }
-            let weight = self.edges[e].weight;
-            self.growth[e] = (self.growth[e] + step).min(weight);
-            if self.growth[e] == weight {
-                // An edge between two active clusters can be queued twice; `fuse` skips the
-                // second one.
-                self.fused.push(e);
-            }
+    /// Take edge `e` out of the heap, if it is there.
+    fn heap_remove(&mut self, e: usize) {
+        let i = self.heap_pos[e];
+        if i == NOT_QUEUED {
+            return;
+        }
+        self.heap_pos[e] = NOT_QUEUED;
+        let last = self
+            .heap
+            .pop()
+            .expect("a queued edge means the heap is not empty");
+        if i < self.heap.len() {
+            self.heap[i] = last;
+            self.heap_pos[last.1] = i;
+            self.sift_up(i);
+            self.sift_down(self.heap_pos[last.1]);
         }
     }
 
-    /// Merge the clusters at the ends of each newly fully grown edge.
-    fn fuse(&mut self) {
-        for i in 0..self.fused.len() {
-            let Edge { u, v, .. } = self.edges[self.fused[i]];
-            self.touch(u);
-            self.touch(v);
-            let root_u = find(&mut self.parent, u);
-            let root_v = find(&mut self.parent, v);
-            if root_u != root_v {
-                self.union(root_u, root_v);
+    /// Move the entry at heap index `i` up while it is smaller than its parent.
+    fn sift_up(&mut self, mut i: usize) {
+        while i > 0 {
+            let parent = (i - 1) / 2;
+            if self.heap[i] >= self.heap[parent] {
+                break;
             }
+            self.swap_heap(i, parent);
+            i = parent;
         }
-        self.fused.clear();
     }
 
-    /// Union by size of two distinct roots.
-    fn union(&mut self, a: usize, b: usize) {
-        let (big, small) = if self.size[a] >= self.size[b] {
-            (a, b)
-        } else {
-            (b, a)
-        };
-        self.parent[small] = big;
-        self.size[big] += self.size[small];
-        self.odd[big] ^= self.odd[small];
-        self.has_boundary[big] |= self.has_boundary[small];
-        // Append the smaller cluster's frontier list to the bigger one's.
-        let (head, tail) = (self.frontier_head[small], self.frontier_tail[small]);
-        if head != NO_NODE {
-            if self.frontier_head[big] == NO_NODE {
-                self.frontier_head[big] = head;
-            } else {
-                self.frontier_next[self.frontier_tail[big]] = head;
+    /// Move the entry at heap index `i` down while a child is smaller.
+    fn sift_down(&mut self, mut i: usize) {
+        loop {
+            let (left, right) = (2 * i + 1, 2 * i + 2);
+            let mut smallest = i;
+            if left < self.heap.len() && self.heap[left] < self.heap[smallest] {
+                smallest = left;
             }
-            self.frontier_tail[big] = tail;
+            if right < self.heap.len() && self.heap[right] < self.heap[smallest] {
+                smallest = right;
+            }
+            if smallest == i {
+                return;
+            }
+            self.swap_heap(i, smallest);
+            i = smallest;
         }
-        self.frontier_head[small] = NO_NODE;
-        self.frontier_tail[small] = NO_NODE;
+    }
+
+    fn swap_heap(&mut self, i: usize, j: usize) {
+        self.heap.swap(i, j);
+        self.heap_pos[self.heap[i].1] = i;
+        self.heap_pos[self.heap[j].1] = j;
     }
 
     /// Stage 2: peel a spanning forest of the fully grown edges and return the correction's
@@ -447,11 +573,15 @@ impl Decoder {
         }
         for &e in &self.touched_edges {
             self.growth[e] = 0;
+            self.grown_at[e] = 0;
+            self.rate[e] = 0;
+            self.heap_pos[e] = NOT_QUEUED;
+            self.edge_touched[e] = false;
         }
         self.touched_nodes.clear();
         self.touched_edges.clear();
-        self.active_roots.clear();
-        self.growing.clear();
+        self.heap.clear();
+        self.now = 0;
         self.order.clear();
     }
 }
@@ -543,12 +673,12 @@ mod tests {
     /// larger capacity, so unchanged capacities mean `decode` did not reallocate them.
     fn capacities(decoder: &Decoder) -> [usize; 7] {
         [
-            decoder.growing.capacity(),
             decoder.touched_nodes.capacity(),
             decoder.touched_edges.capacity(),
-            decoder.active_roots.capacity(),
-            decoder.next_roots.capacity(),
+            decoder.heap.capacity(),
             decoder.fused.capacity(),
+            decoder.round_roots.capacity(),
+            decoder.rescan.capacity(),
             decoder.order.capacity(),
         ]
     }
