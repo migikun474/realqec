@@ -238,7 +238,7 @@ On Google's 2023 surface-code data (130 experiments, d = 3 and 5), we decode the
   - Profiling confirms the cause: each shot needs a growth round per growth event (about 45 at d = 9, p = 0.01), and each round rescans every active cluster's frontier.
   - Finding the step and growing took 87% of the time.
   - Recording the edges during the first walk and replaying them in the second removed one walk per round. That gave 1.05–1.24×, with predictions identical on 250,000 test shots.
-  - Removing the remaining rescans needs event-driven growth. That can change tie-breaking, so every seeded UF result would have to be regenerated.
+  - An event-driven version (kept unmerged on branch `experiment/event-driven-growth`) gave identical predictions but was slower in 11 of 12 settings. Its heap bookkeeping costs more than the rescans it saves.
 - **The ε model has one parameter.** Fitting single experiments gives ε rising from about 0.008 at r = 1 to about 0.04 at r ≥ 13 (d = 5, Z basis), so one ε per series is an approximation. An offset term, or leaving out early rounds, would change the values.
 - **Intervals are too narrow for learned weights.** They resample the decoded shots but leave out the uncertainty of estimating the weights.
 - **Our p_ij is the plain published estimator,** with no smoothing. Google reports using a refined procedure for boundary edges that it does not describe.
@@ -252,7 +252,9 @@ On Google's 2023 surface-code data (130 experiments, d = 3 and 5), we decode the
 
 ## Next steps
 
-1. Event-driven Union-Find growth: keep each frontier edge's completion time in an indexed priority queue, and update only the clusters that changed in a round. The profile says this is where the remaining time goes.
+1. Union-Find speed.
+   - A straightforward event-driven version (an indexed heap of edge completion times, updating only the clusters that changed) was tried. It gave identical predictions, but was slower in 11 of 12 settings (branch `experiment/event-driven-growth`), because switching off the edges of clusters that go inactive costs more than the rescans it saves.
+   - The next thing to try is a clock per cluster, counting how long it has been active, so that deactivation costs nothing.
 2. Make the p_ij estimate less noisy: pool round counts of the same patch, regularise towards the noise model, and estimate per-edge uncertainty, which arXiv 2609.04557 also names as future work.
 3. Fit ε with an offset term and compare it with the paper's own fitting method, after reading the paper.
 4. Correlated decoding: Willow shows Λ ≈ 1.5 for plain matching against ≈ 1.9 for correlated matching. A correlated re-weighting step (as in Fowler, arXiv:1310.0863) on top of UF is the biggest available gain.

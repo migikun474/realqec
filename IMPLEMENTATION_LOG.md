@@ -784,3 +784,37 @@ Frontier nodes and edge visits are counted in the step-finding walk only.
 - **Not done:** event-driven growth (an indexed priority queue of edge completion times, updating only changed clusters). It could remove most of the remaining cost, but it can change tie-breaking between equally good corrections, so every seeded UF result (including the 76-minute Willow run) would need regenerating. It is listed as the next step.
 - `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test` (19), `maturin develop`, `pytest` (99), `ruff check .`: passed.
 - CI: both jobs passed (run 53123384278), on Python 3.11.
+
+## Event-driven Union-Find growth: tried, not merged — 2027-01-01
+
+Sai approved trying event-driven growth and regenerating the results if needed.
+
+### What was built (branch `experiment/event-driven-growth`, pushed, not merged)
+
+- Each edge stores (growth, time, rate), where the rate is its number of active ends. An indexed binary min-heap holds (completion time, edge), with the edge index breaking ties. It is sized to the number of edges, so it never allocates.
+- A round jumps to the earliest completion time and fuses every edge completing then. This is the same rule as the round-based decoder, so the set of fully grown edges is the same.
+- Rates are updated only where they can have changed:
+  - at the frontier nodes of the smaller side of each merge;
+  - across the whole frontier of a surviving cluster whose active status flipped.
+
+### Verification
+
+- All 19 Rust tests passed, including the property tests and the no-growth work-list test, which was extended to the heap and the new buffers.
+- **Predictions identical** to the current decoder in 10 of 10 reference problems (250,000 shots). Only the merge order changes, and in practice that never changed a correction.
+
+### Result: slower, so not merged
+
+`scripts/decode_timing.py`, µs per shot for UF:
+
+| p | d | round-based + replay (main) | event-driven |
+|---|---|---|---|
+| 0.001 | 3 | 0.04 | 0.08 |
+| 0.001 | 9 | 4.45 | 8.01 |
+| 0.003 | 9 | 21.01 | 27.39 |
+| 0.01 | 7 | 42.43 | 43.79 |
+| 0.01 | 9 | 137.31 | 114.02 |
+
+The event-driven version is slower in 11 of 12 settings and faster only at d = 9, p = 0.01 (by 17%).
+- **Why:** every rate change costs a heap operation (log n), and a cluster that goes inactive must have all its edges switched off. The round-based decoder simply stops visiting inactive clusters, at no cost.
+- **A better design** would keep a clock per cluster, counting how long it has been active, so that deactivation costs nothing. That is left as future work.
+- **Outcome:** `main` keeps the round-based decoder with the replay fix, and every committed result stays as it is. The timing files overwritten during the experiment were restored from git.
