@@ -783,3 +783,4 @@ Frontier nodes and edge visits are counted in the step-finding walk only.
   The committed results and figures were updated, and the report and learning notes now use the new numbers.
 - **Not done:** event-driven growth (an indexed priority queue of edge completion times, updating only changed clusters). It could remove most of the remaining cost, but it can change tie-breaking between equally good corrections, so every seeded UF result (including the 76-minute Willow run) would need regenerating. It is listed as the next step.
 - `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test` (19), `maturin develop`, `pytest` (99), `ruff check .`: passed.
+- CI: both jobs passed (run 53123384278), on Python 3.11.
